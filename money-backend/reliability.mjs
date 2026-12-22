@@ -28,3 +28,35 @@ save_(sheet,all,Object.entries(docs).filter(([p])=>p!=='fin/config'))
 assert.equal(calls,1)
 assert.equal(all['fin/accounts'].ver,2)
 console.log('Money reliability checks passed')
+
+const page=fs.readFileSync(new URL('../public/money/index.html',import.meta.url),'utf8')
+for (const [,script] of page.matchAll(/<script>([^]*?)<\/script>/g)) new vm.Script(script)
+const calc=vm.createContext({})
+vm.runInContext(page.slice(page.indexOf('function scenarioPath('),page.indexOf('function moneyTools(')),calc)
+const result=calc.scenarioPath(10000,100,10001,3,90,{30:{net:3000,payday:true},60:{net:3000,payday:true}})
+assert.equal(result.rows.reduce((s,x)=>s+x.payment,0),10001)
+assert.equal(result.balance,-3001)
+assert.equal(calc.scenarioPath(100,100,0,1,3,{}).first,1)
+assert.equal(calc.workTotals([{kind:'advance',cents:50000},{kind:'cost',cents:55000}]),-5000)
+assert.equal(calc.workTotals([{kind:'refund',cents:5000},{kind:'cost',cents:5000}]),0)
+const saved={'fin/config':{_w:'x'},'fin/accounts':{items:[{name:'A',amount:50}]}}
+const stored=JSON.stringify({docs:saved})
+const file={getId:()=>'a',getName:()=>'สำรอง 2026-12-01.json',getBlob:()=>({getDataAsString:()=>stored})}
+let backup='',applied=false
+ctx.sub_=()=>({getFiles(){let once=true;return {hasNext:()=>once,next:()=>{once=false;return file}}},createFile(name,data){backup=data;return {getBlob:()=>({getDataAsString:()=>backup})}}})
+ctx.locked_=fn=>fn()
+ctx.book_=()=>({getSheetByName:()=>({})})
+ctx.hash_=s=>s
+ctx.Utilities={getUuid:()=>'new'}
+const current={'fin/config':{json:JSON.stringify(saved['fin/config'])},'fin/accounts':{json:'{"items":[]}' }}
+ctx.read_=()=>current
+ctx.save_=(_,all,list)=>{assert.ok(backup);assert.equal(list[0][1].items[0].amount,50);applied=true}
+const preview=ctx.API.recovery({id:'a'})
+assert.equal(applied,false)
+current['fin/accounts'].json='{"items":[],"_w":"edited"}'
+assert.throws(()=>ctx.API.recovery({id:'a',apply:preview.token}))
+assert.equal(applied,false)
+ctx.API.recovery({id:'a',apply:ctx.API.recovery({id:'a'}).token})
+assert.equal(applied,true)
+assert.equal(JSON.parse(backup).docs['fin/accounts']._w,'edited')
+console.log('Scenario, work ledger and recovery checks passed')
