@@ -15,12 +15,13 @@
    - การแก้ไขเข้าคิว ส่งทีละชุด ไม่มีเน็ตก็รอไว้ก่อน (ปิดแอปแล้วยังอยู่) */
 (function () {
   "use strict";
-  const K = { conn: "money.conn", cache: "money.cache", queue: "money.queue" };
+  const K = { conn: "money.conn", cache: "money.cache", queue: "money.queue", rejected:"money.rejected" };
   const LS = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } }, del: (k) => { try { localStorage.removeItem(k); } catch (_) {} } };
   const copy = (o) => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
   const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const URL_OK = (u) => /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(u) || (local && /^http:\/\/(localhost|127\.0\.0\.1):\d+\/exec$/.test(u));
   let last = ""; const say = (t) => { last = t; if (window.setSync) window.setSync(t); };
+  window.moneySyncStatus = () => last;
   const tell = (t) => { if (window.toast) window.toast(t); };
   const hhmm = () => new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
 
@@ -29,7 +30,7 @@
   let Q = [];                                                              // [{list: [{path, data, base}]}]
   const docL = {}, colL = {};
   const saveCache = () => LS.set(K.cache, C);
-  const saveQ = () => { if (!primary) return; if (Q.length) LS.set(K.queue, Q); else LS.del(K.queue); };
+  const saveQ = () => { if (!primary) return; queueSaved = !Q.length || LS.set(K.queue,Q); if (!Q.length) LS.del(K.queue); };
 
   async function call(op, body, c) {
     c = c || conn; let r;
@@ -54,7 +55,7 @@
     if (r.rev !== undefined) C.rev = r.rev; saveCache(); return ch;
   }
   function sync() {
-    if (syncing) return syncing;
+    if (recovering) return Promise.resolve(); if (syncing) return syncing;
     if (Q.length || pend) return Promise.resolve();   // ส่งของที่ค้างให้หมดก่อน แล้ว flush จะเรียกซิงก์เอง
     const have = {}; Object.keys(C.docs).forEach((p) => { have[p] = C.docs[p].ver; });
     syncing = call("sync", { rev: C.rev, have }).then((r) => {
@@ -69,8 +70,9 @@
   /* ---------- บันทึก ---------- */
   let pend = null;
   function put(path, data) {
+    if (recovering) return Promise.reject(Error("กำลังกู้คืน"));
     // หน้าแอปบันทึกหลายชุดติดกันในจังหวะเดียว (เช่น รายการ + ยอดบัญชี): รวมส่งเป็นก้อนเดียว
-    if (!pend) { pend = []; setTimeout(() => { const l = pend; pend = null; enqueue(l); }, 0); }
+    if (!pend) { pend = []; setTimeout(() => { const l = pend; pend = null; if (l) enqueue(l); }, 0); }
     const old = pend.find((x) => x.path === path), cur = C.docs[path];
     if (old) old.data = copy(data); else pend.push({ path, data: copy(data), base: (cur && cur.data && cur.data._w) || null });
     C.docs[path] = { ver: cur ? cur.ver : 0, data: copy(data) };
@@ -82,14 +84,77 @@
     else Q.push({ list });
     saveQ(); saveCache(); flush();
   }
+  let recovering = false, queueSaved = true;
+  function downloadJSON(data, prefix) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:"application/json"}));
+    a.download = prefix + "-" + Date.now() + ".json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  }
+  function quarantine(reason) {
+    const record = {at:Date.now(),reason,queue:Q,pending:pend};
+    if (!LS.set(K.rejected, [...(LS.get(K.rejected)||[]),record])) {
+      downloadJSON(record, "money-unsent");
+      say("พื้นที่ไม่พอ · ตรวจไฟล์รายการค้างก่อนโหลดใหม่"); flushing = false; return;
+    }
+    Q = []; pend = null; saveQ(); LS.del(K.cache);
+    alert(reason + " · เก็บรายการที่ยังไม่ได้ส่งไว้ใน ตั้งค่า → ข้อมูลสำรอง กรุณาเทียบก่อนบันทึกใหม่");
+    location.reload();
+  }
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-recovery]");
+    if (!b || recovering) return;
+    const out = document.getElementById("recoveryResult");
+    const action = b.dataset.recovery;
+    if (action === "retry") { wake(); return; }
+    if (action === "unsent") {
+      const records = LS.get(K.rejected)||[];
+      if (!records.length && !Q.length && !pend) { out.textContent = "ไม่มีรายการค้าง"; return; }
+      downloadJSON({records,queue:Q,pending:pend},"money-unsent"); return;
+    }
+    if (!primary || Q.length || pend || flushing || syncing || !ready || authDead) {
+      out.textContent = "ใช้แท็บหลักและรอให้ซิงก์เสร็จก่อน"; return;
+    }
+    if (action === "export") {
+      const docs = Object.fromEntries(Object.entries(C.docs).map(([k,v])=>[k,v.data]));
+      downloadJSON({docs},"money-local"); out.textContent="ส่งออกสำเนาในเครื่องแล้ว · เก็บไฟล์ไว้เป็นส่วนตัว"; return;
+    }
+    if (action === "apply" && !confirm("ย้อนข้อมูลทั้งชุดตามตัวอย่าง? รายการหลังเวลาสำรองจะถูกแทนที่ รวมถึงในเครื่องอื่นเมื่อซิงก์ กรุณาปิดแท็บและอุปกรณ์อื่นก่อน")) return;
+    recovering = true;
+    const root = document.body;
+    root.inert = true;
+    out.textContent = "กำลังตรวจข้อมูล…";
+    function button(label,op,id,token) {
+      const el = document.createElement("button"); el.className="btn"; el.textContent=label;
+      el.dataset.recovery=op; el.dataset.id=id; if(token) el.dataset.token=token;
+      out.append(el);
+    }
+    try {
+      if (action === "list") {
+        const r = await call("snapshots", {});
+        out.textContent = r.files.length ? "เลือกเวลาที่ต้องการเปรียบเทียบ " : "ยังไม่มีสำเนา";
+        r.files.forEach(f=>button(new Date(f.at).toLocaleString("th-TH")+" · "+f.name,"preview",f.id));
+      } else if (action === "preview") {
+        const r = await call("recovery",{id:b.dataset.id});
+        const describe = items => items.map(a=>a.name+" "+Number(a.amount).toLocaleString("th-TH",{minimumFractionDigits:2})).join(" · ");
+        out.textContent = b.textContent+"\nปัจจุบัน  "+describe(r.current)+"\nสำเนา  "+describe(r.saved)+"\nส่วนที่เปลี่ยน "+(r.changes.join(", ")||"ไม่มี")+"\n";
+        if (!r.compatible) out.append("ชุดข้อมูลต่างกัน จึงปิดการกู้คืนเพื่อป้องกันข้อมูลตกหล่น");
+        else if (r.changes.length) button("กู้คืนทั้งชุด","apply",b.dataset.id,r.token);
+      } else if (action === "apply") {
+        const r = await call("recovery",{id:b.dataset.id,apply:b.dataset.token});
+        if (!r.ok) throw Error();
+        LS.del(K.cache); location.reload();
+      }
+    } catch(err) { out.textContent = action === "apply" ? "ยังยืนยันผลไม่ได้ โหลดใหม่และตรวจยอดก่อนลองอีกครั้ง" : "อ่านสำเนาไม่ได้ ตรวจการเชื่อมต่อและเวอร์ชัน Apps Script"; }
+    finally { root.inert=false; recovering=false; }
+  });
   async function flush() {
-    if (flushing || !Q.length || authDead) return; flushing = true; clearTimeout(retryT); say("กำลังบันทึก…");
+    if (flushing || !Q.length || authDead) return; flushing = true; clearTimeout(retryT); say("กำลังส่ง " + Q.length + " ชุด…");
     try {
       while (Q.length) {
         const r = await call("commit", { list: Q[0].list });
         if (r.conflict) {
-          Q = []; pend = null; saveQ(); C.rev = null; const ch = take({ docs: r.docs }); emit(ch);
-          tell("ข้อมูลถูกแก้จากอีกเครื่องก่อนหน้านี้ รายการล่าสุดจึงยังไม่ถูกบันทึก · แสดงข้อมูลใหม่แล้ว ทำขั้นนั้นอีกครั้ง"); say("อัปเดตจากที่อื่น"); break;
+          return quarantine("ข้อมูลชนกับอีกเครื่อง");
         }
         Object.keys(r.vers).forEach((p) => { if (C.docs[p]) C.docs[p].ver = r.vers[p]; });
         Q.shift(); saveQ(); saveCache();
@@ -99,8 +164,8 @@
     } catch (e) {
       flushing = false;
       if (e.code === "auth") return authFail();
-      if (e.code === "server" && /ไม่ถูกต้อง/.test(e.message || "")) { Q = []; saveQ(); C.docs = {}; C.rev = null; saveCache(); tell("บันทึกไม่สำเร็จ โหลดข้อมูลใหม่แล้ว"); sync(); return; }
-      say(`รอเน็ต · เก็บไว้ในเครื่องก่อน ยังไม่ขึ้นเครื่องอื่น`); later();
+      if (e.code === "server" && /ไม่ถูกต้อง/.test(e.message || "")) { return quarantine("เซิร์ฟเวอร์ปฏิเสธข้อมูล"); }
+      say("รอส่ง " + Q.length + " ชุด · " + (primary && queueSaved ? "เก็บในเครื่องแล้ว" : "ยังไม่ลงเครื่อง อย่าปิดแท็บ")); later();
     }
   }
 
@@ -157,7 +222,7 @@
       try {
         const r = await call("sync", { have: {} }, c);
         // คนละที่เก็บกับของเดิม: ห้ามเอาคิวเก่าไปลงที่ใหม่
-        if (!conn || conn.url !== c.url) { Q = []; saveQ(); }
+        if (!conn || conn.url !== c.url) { if (Q.length || pend) { btn.disabled=false; m.textContent="มีรายการรอส่ง กรุณาเชื่อมที่เก็บเดิมก่อน"; return; } LS.del(K.rejected); saveQ(); }
         const again = ready; conn = c; authDead = false; LS.set(K.conn, c); C.docs = {}; take(r);
         if (again) { location.reload(); return; } start(true);
       } catch (e) { btn.disabled = false; m.textContent = { auth: "รหัสไม่ถูกต้อง", network: "ติดต่อไม่ได้ ตรวจเน็ต และดูว่าตอนทำให้ใช้งานได้เลือกผู้มีสิทธิ์เป็น \"ทุกคน\" แล้ว", not_app: "ลิงก์นี้ไม่ตอบกลับแบบแอป ตรวจว่าตั้งผู้มีสิทธิ์เป็น \"ทุกคน\" แล้ว" }[e.code] || "เชื่อมต่อไม่สำเร็จ: " + (e.message || e.code); }
@@ -170,7 +235,7 @@
   document.addEventListener("click", async (e) => {
     const b = e.target.closest && e.target.closest("[data-conn]"); if (!b) return;
     if (b.dataset.conn === "link") { const l = location.origin + location.pathname + "#connect=" + enc(conn); try { await navigator.clipboard.writeText(l); tell("คัดลอกแล้ว · ลิงก์นี้มีรหัสอยู่ข้างใน ส่งให้ตัวเองเท่านั้น"); } catch (_) { tell("คัดลอกไม่ได้ในเบราว์เซอร์นี้"); } }
-    if (b.dataset.conn === "out") {
+    if (b.dataset.conn === "out") { if (recovering || pend || Q.length) { tell("รอส่งข้อมูลให้ครบก่อนออกจากระบบ"); return; }
       if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = Q.length ? "ยังมีรายการไม่ได้ส่ง กดอีกครั้งเพื่อทิ้ง" : "กดอีกครั้งเพื่อยืนยัน"; return; }
       Object.values(K).forEach(LS.del); location.reload();
     }
@@ -184,7 +249,7 @@
   }
   const wake = () => { if (!conn || authDead || document.visibilityState === "hidden") return; retry = 0; if (Q.length) flush(); else sync(); };
   document.addEventListener("visibilitychange", wake); window.addEventListener("online", wake); setInterval(wake, 30000);
-  window.addEventListener("beforeunload", (e) => { if (Q.length && !primary) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("beforeunload", (e) => { if (pend || recovering || (Q.length && (!primary || !queueSaved))) { e.preventDefault(); e.returnValue = ""; } });
 
   // แท็บแรกเท่านั้นที่ใช้คิวในเครื่อง กันสองแท็บส่งคิวเดียวกัน
   const own = navigator.locks ? new Promise((ok) => { navigator.locks.request("money-queue", { ifAvailable: true }, (l) => { ok(!!l); return l ? new Promise(() => {}) : undefined; }).catch(() => ok(true)); }) : Promise.resolve(true);
@@ -604,7 +669,7 @@ async function runUnit(u) {
       toast("มีการแก้ข้อมูลจากอีกเครื่องหรืออีกแท็บ เลยไม่บันทึกทับ · แสดงข้อมูลล่าสุดแล้ว ทำขั้นนั้นอีกครั้ง"); setSync("อัปเดตจากที่อื่น"); requestRender(); return;
     }
     for (const [p, d] of u.list) { const w = W.tab + "-" + (++W.seq); d._w = w; W.mine.add(w); W.last[p] = w; await st.db.doc(p).set(d); W.expect[p] = w; }
-    setSync("บันทึกแล้ว " + new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }));
+    setSync("รอส่งข้อมูล…");
   } catch (e) { toast(e && e.code === "invalid_argument" ? "บัญชีนี้แก้ข้อมูลในแอปนี้ไม่ได้" : "บันทึกไม่สำเร็จ ลองอีกครั้ง"); await reloadPaths(paths); }
 }
 const writeDoc = (path, next) => writeMany([[path, next]]);
@@ -1186,6 +1251,93 @@ function bindAutoLine(b) {
   if ($("#adSave")) $("#adSave").onclick = () => { const rec = autoDebitsOf(b).find((x) => x.id === st.adEdit); const a = num($("#adAmt").value); st.adEdit = null; if (rec && a > 0) { autoDebitFix(rec, a); toast(`แก้เป็น ${money(a, 2)} แล้ว ยอดบัญชีปรับตาม`); } else renderAll(); };
 }
 
+
+// All scenario math uses integer satang. Projections never write to the ledger.
+function scenarioPath(start, daily, price, months, days, flows) {
+  let balance = start, low = Infinity, first = -1, installments = 0;
+  const rows = [];
+  for (let i = 0; i < days; i++) {
+    const installment = i === 0 || flows[i]?.payday;
+    const n = installments; if (installment) installments++;
+    const payment = installment && n < months ? Math.floor(price/months) + Number(n < price%months) : 0;
+    balance += (flows[i]?.net || 0) - daily - payment;
+    if (balance < 0 && first < 0) first = i;
+    low = Math.min(low, balance);
+    rows.push({balance, payment, installment});
+  }
+  return {rows,low,first,balance};
+}
+function workTotals(entries) {
+  let paid=0, received=0;
+  for (const x of entries) {
+    if (x.kind === "cost" || x.kind === "return") paid += x.cents;
+    else received += x.cents;
+  }
+  return received - paid;
+}
+function moneyTools(v) {
+  const panel = document.createElement("section");
+  panel.className="card"; panel.style.marginBottom="14px";
+  if (st.page === "setup") {
+    panel.innerHTML = '<div class="card-head"><h2>ข้อมูลสำรองและการซิงก์</h2></div><p class="small">สำเนา JSON ไม่รวมไฟล์แนบ การกู้คืนใช้สำเนาใน Google Drive และสร้างสำเนาก่อนย้อนข้อมูล</p><div class="actions" style="flex-wrap:wrap"><button class="btn" data-recovery="retry">ซิงก์อีกครั้ง</button><button class="btn" data-recovery="export">ดาวน์โหลด JSON</button><button class="btn" data-recovery="unsent">ดาวน์โหลดรายการที่ส่งไม่สำเร็จ</button><button class="btn" data-recovery="list">ดูสำเนาและกู้คืน</button></div><div id="recoveryResult" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:8px;margin-top:10px"></div>';
+  } else if (st.page === "income") {
+    const entries=cfg().workLedger || [], balance=workTotals(entries);
+    const kinds={advance:"รับเงินทดรอง",cost:"จ่ายแทนบริษัท",refund:"รับเงินเบิกคืน",return:"คืนเงินบริษัท"};
+    panel.innerHTML = `<details ${st.workOpen?"open":""}><summary style="cursor:pointer"><b>เงินทดรองบริษัท · ${balance<0?"รอเบิก":"คงเหลือ"} ${money(Math.abs(balance)/100,2)} บาท</b></summary>
+    <p class="small">ทะเบียนแยกจากรายได้และยอดบัญชีส่วนตัว ใช้บันทึกค่าใช้จ่ายที่เบิกได้เท่านั้น</p>
+    <form style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" type="date" name="day" required aria-label="วันที่" value="${todayStr()}"><select class="inp" name="kind" aria-label="ประเภท">${Object.entries(kinds).map(([id,name])=>`<option value="${id}">${name}</option>`).join("")}</select>
+    <input class="inp" name="amt" type="number" step="0.01" min="0.01" max="999999999" required placeholder="จำนวนบาท" aria-label="จำนวนบาท"><input class="inp" name="note" required maxlength="120" placeholder="ลูกค้า / เลขใบเสร็จ" aria-label="ลูกค้าหรือเลขใบเสร็จ"><input class="inp" type="number" min="0" step="0.1" name="km" placeholder="ระยะทาง กม." aria-label="ระยะทาง"><button class="btn">บันทึก</button></form>
+    ${entries.slice().reverse().map(x=>`<div class="row"><div class="what">${esc(x.date)} · ${kinds[x.kind]} · ${esc(x.note)} ${x.km?esc(String(x.km))+" กม.":""}<br><b>${money(x.cents/100,2)} บาท</b></div><button class="btn sm" data-remove-work="${esc(x.id)}">ลบ</button></div>`).join("")}</details>`;
+    panel.querySelector("details").ontoggle=e=>st.workOpen=e.target.open;
+    panel.querySelector("form").onsubmit=e=>{
+      e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+      if (!f.note.trim()) return toast("กรอกรายละเอียด");
+      st.workOpen=true;
+      editDoc("config",d=>{d.workLedger=[...(d.workLedger||[]),{id:crypto.randomUUID(),date:f.day,kind:f.kind,note:f.note.trim(),km:Number(f.km),cents:Math.round(Number(f.amt)*100)}]});
+      e.target.reset(); requestRender();
+    };
+    panel.querySelectorAll("[data-remove-work]").forEach(b=>b.onclick=()=>{if(confirm("ลบรายการทดรองนี้?")) {editDoc("config",d=>{d.workLedger=d.workLedger.filter(x=>x.id!==b.dataset.removeWork)});requestRender()}});
+  } else if (st.page==="payday" && st.cycle===currentCycle()) {
+    const ym=st.cycle, s=cycleSummary(ym), today=todayStr(), cents=x=>Math.round(x*100);
+    const start=cents(s.avail)-cents(s.tripHold);
+    const daily=Math.max(0,Math.floor(start/s.daysLeft));
+    const pending=s.rows.filter(r=>!r.paid && r.cash>0 && r.b.split?.payer!=="tenant").sort((a,b)=>b.cash-a.cash);
+    const debt=pending.filter(r=>r.b.debtId);
+    const fmt=n=>money(n/100,2)+" บาท";
+    panel.innerHTML=`<div class="card-head"><h2>ถึงวันเงินเดือนเข้า · อีก ${s.daysLeft} วัน</h2><button class="btn sm" data-go="spend">บันทึกรายจ่าย</button></div>
+    <div class="grid cols-2"><div class="stat"><div class="label">${s.real?"หลังกันบิลและงบทริป":"ประมาณการจากรายการ"} · รอบนี้</div><div class="value ${start<0?"bad":"good"}">${fmt(start)}</div><div class="foot">เฉลี่ยทุกวัน ${fmt(daily)} · ไม่รวมรายรับที่ยังไม่เข้า</div></div>
+    <div><b>บิลรอจ่าย ${fmt(cents(s.toPay))}</b><div class="small">รวมยอดหนี้ที่ผูกกับบิล ${fmt(cents(sum(debt,r=>r.cash)))} · กันงบทริป ${fmt(cents(s.tripHold))}</div>
+    ${pending.slice(0,3).map(r=>`<div class="row"><span class="what">${esc(r.b.name)}</span><b>${fmt(cents(r.cash))}</b></div>`).join("")}</div></div>
+    <details style="margin-top:12px"><summary style="cursor:pointer"><b>ลองซื้อของและดูเงินล่วงหน้า 30–90 วัน</b></summary>
+    <div class="grid cols-2" style="margin:12px 0"><label>ราคาสุทธิรวมดอกเบี้ย<input class="inp" type="number" step="0.01" min="0" max="999999999" value="0" name="price" required></label><label>จำนวนงวด เริ่มวันนี้<input class="inp" name="months" type="number" min="1" max="120" value="1" required></label>
+    <label>ใช้รายวันนอกงบทริป<input class="inp" type="number" name="daily" step="0.01" min="0" max="999999999" value="${daily/100}" required></label><label>ระยะเวลา<select class="inp" name="days"><option>30</option><option>60</option><option>90</option></select> วัน</label></div>
+    <div role="status" class="projection"></div><p class="small">กันบิลทั้งรอบตั้งแต่วันเงินเข้า นับเฉพาะเงินเดือนรอบถัดไปตามแผน งวดต่อไปหักทุกวันเงินเข้า ไม่รวมค่าเช่า รายได้เสริม บิลค้างรอบเก่า หรือทริปใหม่ ตัวเลขจำลองไม่เปลี่ยนยอดจริง</p></details>`;
+    const details=panel.querySelector("details"), output=panel.querySelector(".projection");
+    function update() {
+      const fields=Array.from(details.querySelectorAll("input,select"));
+      if(fields.some(f=>!f.validity.valid)) {output.textContent="ตรวจจำนวนเงินและจำนวนงวด";return}
+      const [price,months,budget,days]=fields.map(f=>Number(f.value));
+      const flows={};
+      for(let k=1;k<=5;k++){
+        const next=ymAdd(ym,k), day=diffDays(today,payday(next).date);
+        if(day>=days)break;
+        if(day<=0)continue;
+        const salary=num(incomeLines(next).find(x=>x.id==="salary")?.amount)||0;
+        const bills=sum(cycleBills(next).filter(r=>!r.paid && r.b.split?.payer!=="tenant"),r=>r.cash);
+        flows[day]={payday:true,net:cents(salary)-cents(bills)};
+      }
+      const a=scenarioPath(start,cents(budget),0,1,days,flows);
+      const b=scenarioPath(start,cents(budget),cents(price),months,days,flows);
+      output.innerHTML=`<div class="note ${b.first>=0?"bad":"info"}"><b>${b.first>=0?"เริ่มขาดเงิน "+dLabel(addDays(today,b.first),"y"):"ยอดไม่ติดลบในช่วงจำลอง"}</b> · ต่ำสุด ${fmt(b.low)}</div>
+      <div class="row"><span class="what">สิ้นวันที่</span><b>ไม่ซื้อ / ซื้อ</b></div>
+      ${[30,60,90].filter(n=>n<=days).map(n=>`<div class="row"><span class="what">${dLabel(addDays(today,n-1))}</span><b>${fmt(a.rows[n-1].balance)} / ${fmt(b.rows[n-1].balance)}</b></div>`).join("")}
+      <div class="small">ยอดผ่อนที่ยังเหลือหลังช่วงจำลอง ${fmt(cents(price)-sum(b.rows,r=>r.payment))}</div>`;
+    }
+    details.ontoggle=()=>{if(details.open)update()}; details.oninput=update;
+  } else return;
+  (v.querySelector(".page-head") || v.firstElementChild)?.after(panel);
+}
+
 function renderAll() {
   memoReset(); renderNav();
   const v = $("#view");
@@ -1196,6 +1348,7 @@ function renderAll() {
   try { runAutoDebits(); } catch (e) { console.error(e); }
   try { runIncomeIn(); } catch (e) { console.error(e); }
   ({ payday: viewPayday, spend: viewSpend, income: viewIncome, debts: viewDebts, plan: viewPlan, debt: viewDebt, rental: viewRental, bill: viewBill, expenses: viewExpenses, overview: viewOverview, setup: viewSetup }[st.page] || viewPayday)(v);
+  try { moneyTools(v); } catch (error) { console.error(error); }
 }
 
 /* ================= 📅 payday ================= */
@@ -4047,7 +4200,7 @@ function viewSetup(v) {
   const c = cfg(); const bills = [...billsDef()].sort((a, b) => (a.order || 0) - (b.order || 0)); const cur = currentCycle(); const pd = payday(cur);
   const cats = [...new Set(bills.map((b) => b.cat))];
   v.innerHTML = `
-  <div class="page-head"><div><h1>⚙️ ตั้งค่า</h1><div class="sub"><span>ข้อมูลทั้งหมดเก็บในแอปนี้ เปิดดูได้เฉพาะบัญชีของคุณ</span></div></div></div>
+  <div class="page-head"><div><h1>⚙️ ตั้งค่า</h1><div class="sub"><span>ข้อมูลซิงก์กับ Google Sheets และมีสำเนาในเบราว์เซอร์นี้</span></div></div></div>
   <div class="grid cols-2" style="margin-bottom:12px">
     <div class="card"><div class="card-head"><h2>📅 วันเงินเดือนเข้า</h2></div>
       <div class="small t2">เงินเข้าวันที่ <b>${c.payday?.day || 25}</b> ถ้าตรงเสาร์-อาทิตย์เข้าวันศุกร์ก่อนหน้า ถ้าตรงวันหยุดเลื่อนไปวันทำงานก่อนหน้า (ตรงกับสลิป 33 เดือนย้อนหลัง)</div>
@@ -4105,7 +4258,7 @@ let rsT; window.addEventListener("resize", () => { clearTimeout(rsT); rsT = setT
   const use = window.claude && window.claude.use ? window.claude.use("db") : Promise.resolve(null);
   use.then((db) => {
     if (!db) { st.mode = "offline"; setSync("ออฟไลน์"); renderAll(); return; }
-    st.db = db; let got = 0; const need = 13; const mark = () => { got++; if (got >= need && st.mode === "loading") { st.mode = "live"; setSync("ซิงก์แล้ว"); setTimeout(ensureOpen, 500); } requestRender(); };
+    st.db = db; let got = 0; const need = 13; const mark = () => { got++; if (got >= need && st.mode === "loading") { st.mode = "live"; setSync(window.moneySyncStatus?.() || "กำลังตรวจการซิงก์…"); setTimeout(ensureOpen, 500); } requestRender(); };
     const seen = new Set(); st.seenDocs = seen;
     ["config", "bills", "debts", "owed", "history", "tax", "pvd", "slips", "billhist", "rental", "invest", "accounts"].forEach((name) => {
       db.doc("fin/" + name).onSnapshot((snap) => { const d = snap.exists ? snap.data() : undefined; const own = !!(d && d._w && W.mine.has(d._w)); if (seenDoc("fin/" + name, d)) { st.docs[name] = d; memoReset(); } if (!seen.has(name)) { seen.add(name); mark(); if (name === "accounts") setTimeout(flushAcctWait, 0); } else if (!own) requestRender(); },
