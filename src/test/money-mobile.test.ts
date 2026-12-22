@@ -26,7 +26,8 @@ it.skipIf(!existsSync(chrome) && !process.env.GITHUB_ACTIONS)('renders the money
     console.error = e=>{document.title='FAIL '+String(e)}
     
 localStorage.setItem('money.conn',JSON.stringify({url:'http://localhost:8716/exec',key:'fixture'}));
-const sampleDocs={'fin/config':{startCycle:'2026-01',payday:{day:25},family:[],holidays:[]},'fin/accounts':{items:[{name:'Demo',amount:12400}]},'fin/bills':{items:[]},'fin/debts':{items:[]}};
+const demoSpend={date:'2026-01-01',cat:'food',amount:40,acct:'Demo',via:'cash',note:'test'};
+const sampleDocs={'cycles/2026-01':{spend:[{...demoSpend,id:'first'},{...demoSpend,id:'second'}]},'fin/config':{startCycle:'2026-01',payday:{day:25},family:[],holidays:[]},'fin/accounts':{items:[{name:'Demo',amount:12400}]},'fin/bills':{items:[]},'fin/debts':{items:[]}};
 window.fetch=async (u,o)=>{const q=JSON.parse(o.body);return {ok:true,json:async()=>q.op==='commit'?{vers:Object.fromEntries(q.list.map(x=>[x.path,2]))}:q.op==='snapshots'?{files:[]}:{rev:'1',docs:q.rev?{}:Object.fromEntries(Object.entries(sampleDocs).map(([k,v])=>[k,{data:{...v,_w:'mock'},ver:1}]))}}}
 
     </script>`
@@ -42,6 +43,11 @@ window.fetch=async (u,o)=>{const q=JSON.parse(o.body);return {ok:true,json:async
         check(document.documentElement.scrollWidth<=innerWidth+2,'horizontal overflow')
         click('#bottomnav [data-go="spend"]')
         check(document.querySelector('#spAmt'),'spend')
+        check(document.querySelectorAll('[data-review]').length===2,'review pair')
+        click('.phoneBar [data-cover]')
+        check(document.querySelector('.screenCover').open,'screen covered')
+        click('.screenCover button')
+        check(!document.querySelector('.screenCover'),'screen visible')
         click('#bottomnav [data-go="debts"]')
         check(document.body.innerText.includes('เปรียบเทียบแผนโปะรายเดือน'),'debts')
         for (const [page,marker] of [['income','เงินทดรองบริษัท'],['overview','พฤติกรรมใช้จ่าย'],['setup','ข้อมูลสำรองและการซิงก์']]) {

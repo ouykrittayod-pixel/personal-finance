@@ -75,3 +75,91 @@ assert.equal(loans[0].balance,100000)
 assert.equal(scenarios.payoffOrder([{balance:10000,rate:0,pay:3333}],0,true).months,4)
 assert.equal(scenarios.payoffOrder([{balance:100000,rate:.24,pay:1000}],0,true),null)
 console.log('Debt and spending comparisons passed')
+
+// Independent clients, production commit/sync/restore code, in-memory Sheet and Drive.
+const dbRows=[['path','ver','w','at','json']]
+const grid={
+  getLastRow:()=>dbRows.length,getLastColumn:()=>5,
+  getDataRange:()=>({getValues:()=>structuredClone(dbRows)}),
+  getRange:(start,col,count)=>({
+    getValues:()=>structuredClone(dbRows.slice(start-1,start-1+count)),
+    setNumberFormat(){return this},
+    setValues(rows){rows.forEach((row,i)=>{dbRows[start-1+i]=Array.from(row)})}
+  })
+}
+const props={}, copies=[]
+const fakeDrive={
+  createFile(name,value){
+    const id=String(copies.length+1)
+    const f={getId:()=>id,getName:()=>name,getDateCreated:()=>new Date(Number(id)),getBlob:()=>({getDataAsString:()=>value})}
+    copies.push(f);return f
+  },
+  getFiles(){let i=0;return {hasNext:()=>i<copies.length,next:()=>copies[i++]}}
+}
+const srv=vm.createContext({SpreadsheetApp:{flush(){}},Utilities:{getUuid:()=> 'restore-1'}})
+vm.runInContext(fs.readFileSync(new URL('Code.gs',import.meta.url),'utf8'),srv)
+Object.assign(srv,{book_:()=>({getSheetByName:n=>n===srv.S_DATA?grid:null}),locked_:fn=>fn(),
+  now_:()=> '2026-12-22 12:00',sub_:()=>fakeDrive,hash_:s=>s,prop_:(k,v)=>v===undefined?props[k]:props[k]=v})
+const account='fin/accounts', cycle='cycles/2026-12'
+srv.save_(grid,{},[[account,{items:[{name:'Demo',amount:1000}],_w:'original'}],['fin/config',{_w:'config'}],[cycle,{spend:[],_w:'empty'}]])
+const api=srv.API, phone=api.sync({}), desktop=api.sync({})
+function purchase(snapshot,amount,id){
+  return {list:[{path:account,base:snapshot.docs[account].data._w,data:{items:[{name:'Demo',amount:1000-amount}],_w:id+'a'}},
+    {path:cycle,base:snapshot.docs[cycle].data._w,data:{spend:[{id,amount}],_w:id+'b'}}]}
+}
+const message=purchase(phone,10.25,'phone')
+const response=api.commit(message)
+assert.equal(response.ok,true)
+assert.equal(api.commit(message).vers[account],response.vers[account])
+assert.equal(api.commit(purchase(desktop,99,'pc')).conflict,true)
+const delta=api.sync({rev:desktop.rev,have:{[account]:1,[cycle]:1,'fin/config':1}})
+assert.equal(delta.docs[account].data.items[0].amount,989.75)
+assert.equal(delta.docs[cycle].data.spend.length,1)
+assert.equal(delta.docs['fin/config'],undefined)
+const snapshot=api.snapshots().files[0].id
+const check=api.recovery({id:snapshot})
+assert.equal(check.compatible,true)
+assert.equal(api.recovery({id:snapshot,apply:check.token}).ok,true)
+const restored=api.sync({})
+assert.equal(restored.docs[account].data.items[0].amount,1000)
+assert.equal(restored.docs[cycle].data.spend.length,0)
+assert.equal(api.commit(message).conflict,true)
+const undo=api.snapshots().files[0].id
+assert.notEqual(undo,snapshot)
+api.recovery({id:undo,apply:api.recovery({id:undo}).token})
+assert.equal(api.sync({}).docs[account].data.items[0].amount,989.75)
+assert.equal(api.sync({}).docs[cycle].data.spend.length,1)
+console.log('Two clients, duplicate retry, stale edit, restore and undo passed')
+
+const checker=vm.createContext({})
+vm.runInContext(page.slice(page.indexOf('function expenseFingerprint('),page.indexOf('function confirmExpense(')),checker)
+const expense={date:'2026-12-22',amount:12.35,note:' Café  ',acct:'A'}
+const matches=checker.expenseMatches({a:{spend:[expense,{...expense,acct:'B'},{...expense,amount:12.36}]},b:{spend:[{...expense,note:'café'},{...expense,trip:'holiday'},{...expense,adj:true}]}})
+assert.equal(matches.length,1)
+assert.equal(matches[0].length,2)
+console.log('Expense checks passed')
+
+// Hold a read response until a later local write has already been confirmed.
+let releaseRead
+const browserState=vm.createContext({
+  localStorage:{getItem:k=>k==='money.conn'?'{"url":"mock"}':null,setItem(){},removeItem(){}},
+  location:{hostname:'localhost',hash:''},window:{addEventListener(){}},
+  document:{addEventListener(){}},navigator:{},setTimeout,clearTimeout,setInterval(){},
+  fetch:async(_,request)=>{
+    const body=JSON.parse(request.body)
+    if(body.op==='sync')return new Promise(resolve=>{releaseRead=()=>resolve({ok:true,json:async()=>({rev:'old',docs:{[account]:{ver:1,data:{_w:'before'}}}})})})
+    return {ok:true,json:async()=>({ok:true,vers:{[account]:2}})}
+  }
+})
+const adapter=page.match(/<script>([^]*?)<\/script>/)[1]
+vm.runInContext(adapter.slice(0,adapter.indexOf('  const link = parseLink(location.hash)'))+
+  'Object.assign(window,{sync,put,flush,snap,drained:()=>!pend && !Q.length && !flushing});})();',browserState)
+const client=browserState.window
+const read=client.sync()
+await client.put(account,{_w:'after'})
+for(let i=0;i<50&&!client.drained();i++)await new Promise(resolve=>setTimeout(resolve,2))
+assert.ok(client.drained())
+releaseRead()
+await read
+assert.equal(client.snap(account).data()._w,'after')
+console.log('Out-of-order read cannot overwrite confirmed data')
