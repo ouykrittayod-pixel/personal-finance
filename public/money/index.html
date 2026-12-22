@@ -580,9 +580,12 @@ details.ptrip > summary::before { content: "▸"; color: var(--muted); width: 10
       <button class="theme-btn" id="themeBtn" title="สลับโหมดสว่าง/มืด">◐ สลับโหมดสี</button>
     </div>
   </aside>
-  <main class="main" id="view"></main>
+  <div class="phoneBar"><strong>฿ เงินของฉัน</strong><span id="phoneSync" role="status">กำลังโหลด…</span></div><main class="main" id="view"></main>
 </div>
-<nav class="bottombar" id="bottomnav"></nav>
+<nav class="bottombar" aria-label="เมนูหลัก" id="bottomnav"></nav>
+<dialog id="phoneMenu" aria-label="เมนูเพิ่มเติม"><form method="dialog"><button class="btn sm" style="float:right">ปิด</button></form><h2>เพิ่มเติม</h2><div class="stack"><button class="btn" data-go="income">รายได้และเงินทดรอง</button><button class="btn" data-go="overview">ภาพรวมและแนวโน้ม</button><button class="btn" data-go="plan">แผนโปะหนี้</button><button class="btn" data-go="setup">ตั้งค่าและข้อมูลสำรอง</button><button class="btn" id="phoneTheme">สลับโหมดสี</button></div></dialog>
+<style>.phoneBar{display:none}#phoneMenu{border:1px solid var(--border);border-radius:20px;padding:20px;background:var(--surface);color:inherit;width:min(92vw,420px)}#phoneMenu::backdrop{background:#071f2a77}#phoneMenu button{min-height:44px}
+@media(max-width:860px){.app{flex-direction:column}.phoneBar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;font-size:14px}.phoneBar strong{white-space:nowrap}#phoneSync{font-size:12px;text-align:right;color:var(--text-2)}.bottombar button{min-height:50px;font-size:12px;min-width:0}.bottombar button[data-go="spend"] .ic{background:var(--accent);color:white;border-radius:20px;padding:1px 12px;font-size:20px}.strategy .stat{min-width:0;overflow-wrap:anywhere}.card input.inp{max-width:100%}.main .card .stat .value{font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere}}</style>
 <div id="modal"></div>
 <input type="file" id="attFile" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" hidden aria-label="เลือกไฟล์แนบ">
 <input type="file" id="billFile" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" multiple hidden aria-label="เลือกไฟล์บิล">
@@ -698,7 +701,7 @@ const editCycle = (ym, fn) => {
 };
 // first time a new pay cycle is seen, keep the balances it opened with (= what the previous cycle ended with)
 function ensureOpen() { const cur = currentCycle(); if (st.db && liveAccts() && st.cycles && !(st.cycles[cur] || {}).accountsOpen) editCycle(cur, () => {}); }
-function setSync(t) { const el = $("#sync"); if (el) el.textContent = t; }
+function setSync(t) { for(const el of document.querySelectorAll("#sync,#phoneSync"))el.textContent=t; }
 
 /* ---------------- payday ---------------- */
 function holidayMap() { const m = {}; (cfg().payday?.holidays || []).forEach((h) => { m[h.date] = h.name || "วันหยุด"; }); return m; }
@@ -1189,9 +1192,15 @@ const PAGES = [["payday", "📅", "วันเงินเดือนเข้
 function renderNav() {
   const act = (id) => st.page === id || ((st.page === "debt" || st.page === "plan") && id === "debts") || (st.page === "bill" && id === "expenses") || (st.page === "rental" && id === "income");
   $("#sidenav").innerHTML = PAGES.map(([id, ic, name]) => `<button class="navlink ${act(id) ? "active" : ""}" data-go="${id}"><span class="ic">${ic}</span>${name}</button>`).join("");
-  $("#bottomnav").innerHTML = PAGES.map(([id, ic, , short]) => `<button class="${act(id) ? "active" : ""}" data-go="${id}" aria-label="${short}"><span class="ic">${ic}</span>${short}</button>`).join("");
+  const tabs=[["payday","⌂","หน้าหลัก"],["expenses","▤","บิล"],["spend","＋","รายจ่าย"],["debts","◷","หนี้สิน"],["more","•••","เพิ่มเติม"]];
+  $("#bottomnav").innerHTML=tabs.map(([id,icon,label])=>{
+    const on=id==="more" ? ["income","rental","overview","setup"].includes(st.page) : act(id);
+    return `<button class="${on?"active":""}" ${on?'aria-current="page"':""} ${id==="more"?'id="moreBtn" aria-haspopup="dialog"':'data-go="'+id+'"'}><span class="ic" aria-hidden="true">${icon}</span>${label}</button>`;
+  }).join("");
+  $("#moreBtn").onclick=()=>$("#phoneMenu").showModal();
+  $("#phoneTheme").onclick=()=>$("#themeBtn").click();
 }
-document.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g) { go(g.dataset.go); } if (e.target.closest("[data-slip]")) openSlip(); const dg = e.target.closest("[data-debtgo]"); if (dg) { e.preventDefault(); openDebt(dg.dataset.debtgo); } const bg = e.target.closest("[data-billgo]"); if (bg) { e.preventDefault(); openBill(bg.dataset.billgo); } });
+document.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g) { if($("#phoneMenu").open) $("#phoneMenu").close(); if(g.dataset.go==="payday")st.cycle=currentCycle(); go(g.dataset.go); if(g.closest("#bottomnav") && g.dataset.go==="spend") $("#spAmt")?.focus(); } if (e.target.closest("[data-slip]")) openSlip(); const dg = e.target.closest("[data-debtgo]"); if (dg) { e.preventDefault(); openDebt(dg.dataset.debtgo); } const bg = e.target.closest("[data-billgo]"); if (bg) { e.preventDefault(); openBill(bg.dataset.billgo); } });
 function go(page) { st.page = page; try { history.replaceState(null, "", "#" + (page === "debt" ? "debt-" + st.debtId : page === "bill" ? "bill-" + st.billId : page)); } catch (_) {} renderAll(); window.scrollTo(0, 0); }
 function openDebt(id) { st.debtId = id; go("debt"); }
 function openBill(id) { st.billId = id; go("bill"); }
@@ -1275,10 +1284,80 @@ function workTotals(entries) {
   }
   return received - paid;
 }
+
+// Compare two complete seven-day windows, excluding today's partial figures.
+function weeklyChange(entries, today) {
+  const totals=[0,0], counts=[0,0], categories=new Map();
+  for (const x of entries) {
+    if(x.adj || x.trip || !x.date || !Number.isFinite(x.amount)) continue;
+    const age=diffDays(x.date,today);
+    if(!(age>=1 && age<=14)) continue;
+    const period=age<=7?0:1, key=x.cat||"other", amounts=categories.get(key)||[0,0];
+    const n=Math.round(x.amount*100);
+    amounts[period]+=n; totals[period]+=n; counts[period]++;
+    categories.set(key,amounts);
+  }
+  const largest=Array.from(categories,([id,a])=>({id,delta:a[0]-a[1]})).sort((a,b)=>b.delta-a.delta)[0];
+  return {totals,counts,largest};
+}
+// Fixed monthly budget. Reallocate both freed payments and unused final installments.
+function payoffOrder(inputs,extra,byRate) {
+  const loans=inputs.map(x=>({...x}));
+  const budget=extra+loans.reduce((s,x)=>s+x.pay,0);
+  let interest=0,first="",months=0;
+  while(loans.some(x=>x.balance>0) && months<1200) {
+    months++;
+    let left=budget;
+    for (const x of loans) {
+      if(!x.balance)continue;
+      const fee=Math.round(x.balance*x.rate/12);
+      interest+=fee;
+      x.balance+=fee;
+      const payment=Math.min(x.pay,x.balance);
+      x.balance-=payment; left-=payment;
+    }
+    const active=loans.filter(x=>x.balance>0).sort((a,b)=>(byRate?b.rate-a.rate:0)||a.balance-b.balance||b.rate-a.rate);
+    if(months===1 && active.length) first=active[0].name;
+    for(const x of active){const n=Math.min(left,x.balance);x.balance-=n;left-=n;if(!left)break}
+    if(!Number.isSafeInteger(interest))return null;
+  }
+  return loans.some(x=>x.balance>0)?null:{interest,months,first};
+}
+function insightCard(panel) {
+  const t=todayStr(), {counts,totals,largest}=weeklyChange(Object.values(st.cycles).flatMap(x=>x.spend||[]),t);
+  const delta=totals[0]-totals[1];
+  panel.innerHTML=`<div class="card-head"><h2>พฤติกรรมใช้จ่าย 7 วันล่าสุด</h2><button class="btn sm" data-go="spend">ดูรายการ</button></div>
+  <div class="grid cols-2"><div class="stat"><div class="label">${dLabel(addDays(t,-7))} – ${dLabel(addDays(t,-1))} · ${counts[0]} รายการ</div>
+  <div class="value">${money(totals[0]/100,2)} บาท</div></div>
+  <div class="stat"><div class="label">7 วันก่อนหน้า · ${counts[1]} รายการ</div><div class="value">${money(totals[1]/100,2)} บาท</div></div></div>
+  <p>${!counts.every(Boolean)?"ข้อมูลยังไม่ครบทั้งสองช่วง จึงยังไม่สรุปแนวโน้ม":(delta===0?"ยอดรวมเท่าเดิม":(delta>0?"เพิ่มขึ้น ":"ลดลง ")+money(Math.abs(delta)/100,2)+" บาท")+(largest?.delta>0?" · หมวดที่เพิ่มมากที่สุดคือ "+esc(catInfo(largest.id)[2])+" ("+money(largest.delta/100,2)+" บาท)":"")}</p>
+  <div class="small t2">รวมเงินสดและบัตร เฉพาะรายจ่ายรายวันที่บันทึก ไม่รวมวันนี้ ทริป และรายการปรับยอด</div>`;
+}
+function strategyCard(panel) {
+  const rows=debtRows().filter(x=>x.bal>0);
+  const loans=rows.filter(x=>["house","easy"].includes(x.e.kind) && Number.isFinite(x.d.rate) && annualRate(x.d)>=0 && Number.isFinite(x.d.payment) && x.d.payment>0)
+    .map(x=>({name:x.d.name,balance:Math.round(x.bal*100),rate:annualRate(x.d),pay:Math.round((x.d.payment-(x.e.kind==="easy"?recurSum(x.d):0))*100)})).filter(x=>x.pay>0 && x.balance>0);
+  panel.innerHTML=`<div class="card-head"><h2>เปรียบเทียบแผนโปะรายเดือน</h2><button class="btn sm" data-go="plan">แผนเงินก้อน</button></div>
+  <p class="small">คำนวณได้ ${loans.length} จาก ${rows.length} บัญชีที่มียอดคงเหลือ · เฉพาะหนี้บ้านและบัตรที่ระบบรู้ดอกเบี้ยและยอดจ่ายสุทธิ</p>
+  ${loans.length?`<label>เงินโปะเพิ่มต่อเดือน (บาท)<input class="inp" type="number" min="0" max="999999999" step="0.01" required value="0" inputmode="decimal"></label><div role="status" class="strategy"></div>
+  <details><summary>สมมติฐานและบัญชีที่ใช้</summary><p>คิดดอกเบี้ยรายปีหาร 12 คงค่างวดสุทธิและย้ายงบที่ว่างไปโปะบัญชีถัดไป ไม่รวมการกู้ใหม่ ค่าปิดบัญชี หรือดอกเบี้ยที่เปลี่ยนระหว่างทาง ตัวเลขเป็นประมาณการ</p>${loans.map(x=>`<div class="row"><span class="what">${esc(x.name)} · ${money(x.rate*100,2)}%</span><b>${money(x.pay/100,2)} บาท/เดือน</b></div>`).join("")}</details>`:"ยังไม่มีบัญชีที่มีข้อมูลเพียงพอ"}`;
+  if(!loans.length)return;
+  const input=panel.querySelector("input"), out=panel.querySelector(".strategy");
+  input.oninput=()=>{
+    if(!input.validity.valid){out.textContent="กรอกจำนวนเงินตั้งแต่ 0 บาท ทศนิยมไม่เกิน 2 ตำแหน่ง";return}
+    const extra=Math.round(input.valueAsNumber*100);
+    const results=[payoffOrder(loans,extra,true),payoffOrder(loans,extra,false)];
+    out.innerHTML=`<p>งบรวม ${money((sum(loans,x=>x.pay)+extra)/100,2)} บาท/เดือน</p><div class="grid cols-2">${results.map((r,i)=>`<div class="stat"><div class="label">${i?"ยอดน้อยก่อน":"ดอกเบี้ยสูงก่อน"}</div>${r?`<div class="value">${r.months} เดือน</div><p>ดอกเบี้ย ${money(r.interest/100,2)} บาท</p>${r.first?"ลำดับแรก · "+esc(r.first):""}`:"ยังปิดไม่ได้ใน 1,200 เดือน"}</div>`).join("")}</div>
+    ${results.every(Boolean)?`<p>ดอกเบี้ยต่างกัน ${money(Math.abs(results[0].interest-results[1].interest)/100,2)} บาท</p>`:""}`;
+  };input.oninput();
+}
+
 function moneyTools(v) {
   const panel = document.createElement("section");
   panel.className="card"; panel.style.marginBottom="14px";
-  if (st.page === "setup") {
+  if (st.page==="debts") strategyCard(panel);
+  else if (st.page==="overview") insightCard(panel);
+  else if (st.page === "setup") {
     panel.innerHTML = '<div class="card-head"><h2>ข้อมูลสำรองและการซิงก์</h2></div><p class="small">สำเนา JSON ไม่รวมไฟล์แนบ การกู้คืนใช้สำเนาใน Google Drive และสร้างสำเนาก่อนย้อนข้อมูล</p><div class="actions" style="flex-wrap:wrap"><button class="btn" data-recovery="retry">ซิงก์อีกครั้ง</button><button class="btn" data-recovery="export">ดาวน์โหลด JSON</button><button class="btn" data-recovery="unsent">ดาวน์โหลดรายการที่ส่งไม่สำเร็จ</button><button class="btn" data-recovery="list">ดูสำเนาและกู้คืน</button></div><div id="recoveryResult" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:8px;margin-top:10px"></div>';
   } else if (st.page === "income") {
     const entries=cfg().workLedger || [], balance=workTotals(entries);
