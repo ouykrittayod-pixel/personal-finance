@@ -88,6 +88,41 @@ function doPost(e) {
 }
 
 var API = {
+  snapshots: function () {
+    var it = sub_(&#x27;สำรอง&#x27;).getFiles(), files = [];
+    while (it.hasNext()) {
+      var f = it.next();
+      if (/^(สำรอง |ก่อนกู้คืน ).*\.json$/.test(f.getName())) files.push({ id: f.getId(), at: f.getDateCreated().getTime(), name: f.getName() });
+    }
+    return { files: files.sort(function(a,b){ return b.at - a.at; }).slice(0,30) };
+  },
+  recovery: function (q) {
+    var file = null;
+    var it = sub_(&#x27;สำรอง&#x27;).getFiles();
+    while (it.hasNext()) { var f = it.next(); if (f.getId() === q.id &amp;&amp; /^(สำรอง |ก่อนกู้คืน ).*\.json$/.test(f.getName())) { file = f; break; } }
+    if (!file) throw new Error(&#x27;ไม่พบไฟล์สำรอง&#x27;);
+    var raw = file.getBlob().getDataAsString(), docs = JSON.parse(raw).docs;
+    if (!docs || !docs[&#x27;fin/config&#x27;] || !Array.isArray((docs[&#x27;fin/accounts&#x27;] || {}).items)) throw new Error(&#x27;ข้อมูลสำรองไม่ครบ&#x27;);
+    return locked_(function () {
+      var sh = book_().getSheetByName(S_DATA), all = read_(sh), current = {};
+      Object.keys(all).forEach(function(p){ current[p] = JSON.parse(all[p].json); });
+      var paths = Object.keys(docs).sort();
+      paths.forEach(function(p) {
+        if (!/^(fin|cycles)\/[\w-]{1,40}$/.test(p) || !docs[p] || typeof docs[p] !== &#x27;object&#x27; || Array.isArray(docs[p])) throw new Error(&#x27;รูปแบบข้อมูลไม่ถูกต้อง&#x27;);
+      });
+      var before = JSON.stringify({docs:current}), token = hash_(raw + &#x27;\n&#x27; + before);
+      var compatible = JSON.stringify(paths) === JSON.stringify(Object.keys(current).sort());
+      var changes = paths.filter(function(p){ return JSON.stringify(current[p]) !== JSON.stringify(docs[p]); });
+      if (!q.apply) return { token:token, compatible: compatible, changes:changes, current: (current[&#x27;fin/accounts&#x27;] || {}).items || [], saved:docs[&#x27;fin/accounts&#x27;].items };
+      if (q.apply !== token || !compatible || !changes.length) throw new Error(&#x27;ข้อมูลเปลี่ยนหรือชุดข้อมูลไม่ตรงกัน กรุณาตรวจใหม่&#x27;);
+      var copy = sub_(&#x27;สำรอง&#x27;).createFile(&#x27;ก่อนกู้คืน &#x27; + new Date().getTime() + &#x27;.json&#x27;, before, &#x27;application/json&#x27;);
+      if (copy.getBlob().getDataAsString() !== before) throw new Error(&#x27;ตรวจสำเนาก่อนกู้คืนไม่ผ่าน&#x27;);
+      var id = Utilities.getUuid();
+      save_(sh, all, changes.map(function(p){ docs[p]._w = id; return [p, docs[p]]; }));
+      return {ok:true};
+    });
+  },
+
   // ส่งเฉพาะชุดข้อมูลที่เครื่องนั้นยังไม่มี · q.have = {path: ver}
   sync: function (q) {
     var ss = book_(), inn = ss.getSheetByName(S_IN);
@@ -293,7 +328,7 @@ function backup_(all) {
   var docs = {}; Object.keys(all).forEach(function (p) { docs[p] = JSON.parse(all[p].json); });
   var dir = sub_(&#x27;สำรอง&#x27;); dir.createFile(&#x27;สำรอง &#x27; + day + &#x27;.json&#x27;, JSON.stringify({ docs: docs }), &#x27;application/json&#x27;); prop_(&#x27;BACKUP&#x27;, day);
   var fs = [], it = dir.getFiles(); while (it.hasNext()) fs.push(it.next());
-  fs.sort(function (a, b) { return b.getName().localeCompare(a.getName()); }).slice(30).forEach(function (f) { f.setTrashed(true); });
+  fs.sort(function (a, b) { return b.getDateCreated().getTime() - a.getDateCreated().getTime(); }).slice(30).forEach(function (f) { f.setTrashed(true); });
 }
 </textarea>
 <h2>2. เรียกใช้ setup</h2><ol><li>แถบด้านบนเลือกฟังก์ชัน <b>setup</b> แล้วกด <b>เรียกใช้ (Run)</b></li><li>กดอนุญาตสิทธิ์ ถ้าขึ้นว่า Google ยังไม่ได้ยืนยันแอปนี้ ให้กด <b>ขั้นสูง (Advanced)</b> แล้วกดไปยังโปรเจกต์ เพราะเป็นโค้ดในบัญชีของคุณเอง</li><li>รอจนบันทึกด้านล่างขึ้น “ติดตั้งเสร็จ ✅” แล้วเก็บ <b>รหัสเข้าแอป</b> ที่แสดงไว้</li></ol><p class="n">สิทธิ์ที่ขอคือ Google Sheets, Drive และตัวตั้งเวลา ใช้เก็บข้อมูล ไฟล์แนบ และไฟล์สำรองใน Drive ของคุณ อย่าส่งรหัสให้ใคร</p>
