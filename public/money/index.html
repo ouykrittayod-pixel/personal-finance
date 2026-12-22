@@ -54,14 +54,16 @@
     (r.gone || []).forEach((p) => { delete C.docs[p]; ch.push(p); });
     if (r.rev !== undefined) C.rev = r.rev; saveCache(); return ch;
   }
+  let writeGeneration = 0;
   function sync() {
     if (recovering) return Promise.resolve(); if (syncing) return syncing;
     if (Q.length || pend) return Promise.resolve();   // ส่งของที่ค้างให้หมดก่อน แล้ว flush จะเรียกซิงก์เอง
+    const generation = writeGeneration;
     const have = {}; Object.keys(C.docs).forEach((p) => { have[p] = C.docs[p].ver; });
     syncing = call("sync", { rev: C.rev, have }).then((r) => {
-      if (Q.length || pend) return;                   // มีการแก้ระหว่างรอ: รอบหน้าค่อยรับ
+      if (generation !== writeGeneration || Q.length || pend) return; // มีการแก้ระหว่างรอ: รอบหน้าค่อยรับ
       const ch = take(r); if (!ready) markReady(); else if (ch.length) emit(ch); say("ซิงก์แล้ว " + hhmm()); retry = 0;
-    }).catch((e) => { if (e.code === "auth") return authFail(); say(ready ? "ออฟไลน์ · แสดงข้อมูลล่าสุดในเครื่อง" : "เชื่อมต่อไม่ได้ กำลังลองใหม่…"); later(); })
+    }).catch((e) => { if (generation !== writeGeneration) return; if (e.code === "auth") return authFail(); say(ready ? "ออฟไลน์ · แสดงข้อมูลล่าสุดในเครื่อง" : "เชื่อมต่อไม่ได้ กำลังลองใหม่…"); later(); })
       .finally(() => { syncing = null; });
     return syncing;
   }
@@ -72,6 +74,7 @@
   function put(path, data) {
     if (recovering) return Promise.reject(Error("กำลังกู้คืน"));
     // หน้าแอปบันทึกหลายชุดติดกันในจังหวะเดียว (เช่น รายการ + ยอดบัญชี): รวมส่งเป็นก้อนเดียว
+    writeGeneration++;
     if (!pend) { pend = []; setTimeout(() => { const l = pend; pend = null; if (l) enqueue(l); }, 0); }
     const old = pend.find((x) => x.path === path), cur = C.docs[path];
     if (old) old.data = copy(data); else pend.push({ path, data: copy(data), base: (cur && cur.data && cur.data._w) || null });

@@ -138,3 +138,28 @@ const matches=checker.expenseMatches({a:{spend:[expense,{...expense,acct:'B'},{.
 assert.equal(matches.length,1)
 assert.equal(matches[0].length,2)
 console.log('Expense checks passed')
+
+// Hold a read response until a later local write has already been confirmed.
+let releaseRead
+const browserState=vm.createContext({
+  localStorage:{getItem:k=>k==='money.conn'?'{"url":"mock"}':null,setItem(){},removeItem(){}},
+  location:{hostname:'localhost',hash:''},window:{addEventListener(){}},
+  document:{addEventListener(){}},navigator:{},setTimeout,clearTimeout,setInterval(){},
+  fetch:async(_,request)=>{
+    const body=JSON.parse(request.body)
+    if(body.op==='sync')return new Promise(resolve=>{releaseRead=()=>resolve({ok:true,json:async()=>({rev:'old',docs:{[account]:{ver:1,data:{_w:'before'}}}})})})
+    return {ok:true,json:async()=>({ok:true,vers:{[account]:2}})}
+  }
+})
+const adapter=page.match(/<script>([^]*?)<\/script>/)[1]
+vm.runInContext(adapter.slice(0,adapter.indexOf('  const link = parseLink(location.hash)'))+
+  'Object.assign(window,{sync,put,flush,snap,drained:()=>!pend && !Q.length && !flushing});})();',browserState)
+const client=browserState.window
+const read=client.sync()
+await client.put(account,{_w:'after'})
+for(let i=0;i<50&&!client.drained();i++)await new Promise(resolve=>setTimeout(resolve,2))
+assert.ok(client.drained())
+releaseRead()
+await read
+assert.equal(client.snap(account).data()._w,'after')
+console.log('Out-of-order read cannot overwrite confirmed data')
