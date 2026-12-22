@@ -82,6 +82,41 @@ function doPost(e) {
 }
 
 var API = {
+  snapshots: function () {
+    var it = sub_('สำรอง').getFiles(), files = [];
+    while (it.hasNext()) {
+      var f = it.next();
+      if (/^(สำรอง |ก่อนกู้คืน ).*\.json$/.test(f.getName())) files.push({ id: f.getId(), at: f.getDateCreated().getTime(), name: f.getName() });
+    }
+    return { files: files.sort(function(a,b){ return b.at - a.at; }).slice(0,30) };
+  },
+  recovery: function (q) {
+    var file = null;
+    var it = sub_('สำรอง').getFiles();
+    while (it.hasNext()) { var f = it.next(); if (f.getId() === q.id && /^(สำรอง |ก่อนกู้คืน ).*\.json$/.test(f.getName())) { file = f; break; } }
+    if (!file) throw new Error('ไม่พบไฟล์สำรอง');
+    var raw = file.getBlob().getDataAsString(), docs = JSON.parse(raw).docs;
+    if (!docs || !docs['fin/config'] || !Array.isArray((docs['fin/accounts'] || {}).items)) throw new Error('ข้อมูลสำรองไม่ครบ');
+    return locked_(function () {
+      var sh = book_().getSheetByName(S_DATA), all = read_(sh), current = {};
+      Object.keys(all).forEach(function(p){ current[p] = JSON.parse(all[p].json); });
+      var paths = Object.keys(docs).sort();
+      paths.forEach(function(p) {
+        if (!/^(fin|cycles)\/[\w-]{1,40}$/.test(p) || !docs[p] || typeof docs[p] !== 'object' || Array.isArray(docs[p])) throw new Error('รูปแบบข้อมูลไม่ถูกต้อง');
+      });
+      var before = JSON.stringify({docs:current}), token = hash_(raw + '\n' + before);
+      var compatible = JSON.stringify(paths) === JSON.stringify(Object.keys(current).sort());
+      var changes = paths.filter(function(p){ return JSON.stringify(current[p]) !== JSON.stringify(docs[p]); });
+      if (!q.apply) return { token:token, compatible: compatible, changes:changes, current: (current['fin/accounts'] || {}).items || [], saved:docs['fin/accounts'].items };
+      if (q.apply !== token || !compatible || !changes.length) throw new Error('ข้อมูลเปลี่ยนหรือชุดข้อมูลไม่ตรงกัน กรุณาตรวจใหม่');
+      var copy = sub_('สำรอง').createFile('ก่อนกู้คืน ' + new Date().getTime() + '.json', before, 'application/json');
+      if (copy.getBlob().getDataAsString() !== before) throw new Error('ตรวจสำเนาก่อนกู้คืนไม่ผ่าน');
+      var id = Utilities.getUuid();
+      save_(sh, all, changes.map(function(p){ docs[p]._w = id; return [p, docs[p]]; }));
+      return {ok:true};
+    });
+  },
+
   // ส่งเฉพาะชุดข้อมูลที่เครื่องนั้นยังไม่มี · q.have = {path: ver}
   sync: function (q) {
     var ss = book_(), inn = ss.getSheetByName(S_IN);
@@ -287,5 +322,5 @@ function backup_(all) {
   var docs = {}; Object.keys(all).forEach(function (p) { docs[p] = JSON.parse(all[p].json); });
   var dir = sub_('สำรอง'); dir.createFile('สำรอง ' + day + '.json', JSON.stringify({ docs: docs }), 'application/json'); prop_('BACKUP', day);
   var fs = [], it = dir.getFiles(); while (it.hasNext()) fs.push(it.next());
-  fs.sort(function (a, b) { return b.getName().localeCompare(a.getName()); }).slice(30).forEach(function (f) { f.setTrashed(true); });
+  fs.sort(function (a, b) { return b.getDateCreated().getTime() - a.getDateCreated().getTime(); }).slice(30).forEach(function (f) { f.setTrashed(true); });
 }
