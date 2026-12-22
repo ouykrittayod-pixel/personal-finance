@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { it, expect } from 'vitest'
 
 it('checks money calculations and restore guards', () => {
-  execFileSync(process.execPath, ['money-backend/reliability.mjs'])
+  expect(execFileSync(process.execPath, ['money-backend/reliability.mjs'], {encoding:'utf8'})).toContain('Debt and spending comparisons passed')
 })
 
 const chrome = '/usr/bin/google-chrome'
