@@ -3,7 +3,7 @@
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="เงินของฉัน">
-<style>#connBox{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
+<style>#connBox{box-sizing:border-box;margin:0;border:0;color:inherit;width:100%;height:100%;max-width:none;max-height:none;overflow:auto;position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
 #connBox form{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;display:grid;gap:12px}
 #connBox h1{margin:0;font-size:22px}#connBox p{margin:0;color:var(--text-2);font-size:14px}#connBox #cMsg{color:var(--text);min-height:1.4em}
 #connBox label{display:grid;gap:5px;font-size:14px;font-weight:600}
@@ -135,15 +135,21 @@
   function hide() { if (box) { box.remove(); box = null; } }
   function show(msg, pre) {
     if (!document.body) return document.addEventListener("DOMContentLoaded", () => show(msg, pre));
-    hide(); box = document.createElement("div"); box.id = "connBox";
+    hide(); box = document.createElement("dialog"); box.id = "connBox"; box.setAttribute("aria-label", "เชื่อมต่อเงินของฉัน");
     box.innerHTML = `<form autocomplete="off"><h1>เงินของฉัน</h1><p>เชื่อมกับข้อมูลใน Google ของคุณ ใส่ครั้งเดียวต่อเครื่อง · <a href="setup.html">ยังไม่ได้ติดตั้ง?</a></p>
       <label>ลิงก์เว็บแอป (ลงท้ายด้วย /exec) หรือลิงก์เชื่อมเครื่อง<input id="cUrl" type="url" inputmode="url" required placeholder="https://script.google.com/macros/s/…/exec"></label>
       <label>รหัสเข้าแอป<input id="cKey" type="password" autocomplete="off" required></label>
       <p id="cMsg" role="alert"></p><button type="submit">เชื่อมต่อ</button></form>`;
     document.body.appendChild(box);
+    box.addEventListener("cancel", e => e.preventDefault());
+    box.showModal();
+    box.querySelectorAll("input").forEach(input => {
+      input.oninvalid = () => input.setCustomValidity(input.validity.valueMissing ? "กรุณากรอกข้อมูลช่องนี้" : "กรุณาตรวจสอบรูปแบบข้อมูล");
+      input.oninput = () => input.setCustomValidity("");
+    });
     const u = box.querySelector("#cUrl"), k = box.querySelector("#cKey"), m = box.querySelector("#cMsg"), btn = box.querySelector("button");
     if (pre) { u.value = pre.url || ""; k.value = pre.key || ""; } m.textContent = msg || "";
-    u.addEventListener("input", () => { const p = parseLink(u.value); if (p) { u.value = p.url; k.value = p.key; } });
+    u.addEventListener("input", () => { const p = parseLink(u.value); if (p) { u.value = p.url; k.value = p.key; k.setCustomValidity(""); } });
     box.querySelector("form").onsubmit = async (e) => {
       e.preventDefault(); const c = { url: u.value.trim(), key: k.value.trim() };
       if (!URL_OK(c.url)) { m.textContent = "ลิงก์ไม่ถูกต้อง ต้องเป็นลิงก์จาก script.google.com ที่ลงท้ายด้วย /exec"; return; }
@@ -4107,7 +4113,14 @@ let rsT; window.addEventListener("resize", () => { clearTimeout(rsT); rsT = setT
     });
     db.collection("cycles").onSnapshot((qs) => { const m = {}; let foreign = qs.docs.length !== Object.keys(st.cycles || {}).length; qs.docs.forEach((d) => { const x = d.data(); const prev = (st.cycles || {})[d.id]; if (!(x && x._w && W.mine.has(x._w)) && (!prev || prev._w !== x._w)) foreign = true; m[d.id] = seenDoc("cycles/" + d.id, x) ? x : (prev || x); }); st.cycles = m; memoReset(); if (!seen.has("cycles")) { seen.add("cycles"); mark(); } else if (foreign) requestRender(); },
       () => { setSync("การเชื่อมต่อหลุด รีโหลดหน้า"); });
-    setTimeout(() => { if (st.mode === "loading") { st.mode = "live"; renderAll(); } }, 8000);
+    setTimeout(() => { if (st.mode === "loading") { setSync("ยังโหลดข้อมูลไม่ครบ");
+      const empty = document.querySelector("#view .empty");
+      if (empty) {
+        empty.textContent = "กำลังรอข้อมูล กรุณาตรวจการเชื่อมต่อ ";
+        const retry = document.createElement("button");
+        retry.textContent = "โหลดใหม่"; retry.onclick = () => location.reload(); empty.appendChild(retry);
+      }
+    } }, 8000);
   }).catch(() => { st.mode = "offline"; renderAll(); });
 })();
 </script>
