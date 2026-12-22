@@ -113,6 +113,9 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
           // Hash routing: every route is served by index.html.
           navigateFallback: `${base}index.html`,
+          // /money/ is a separate app with its own service worker.
+          navigateFallbackDenylist: [/\/money(\/|$)/],
+          globIgnores: ['**/node_modules/**/*', 'money/**'],
           cleanupOutdatedCaches: true,
         },
         devOptions: { enabled: false },
