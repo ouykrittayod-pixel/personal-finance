@@ -139,7 +139,7 @@ var API = {
 function inbox_(ss) {
   var inn = ss.getSheetByName(S_IN), last = inn.getLastRow(); if (last < 2) return;
   var sh = ss.getSheetByName(S_DATA), all = read_(sh), rows = inn.getRange(2, 1, last - 1, IN_HEAD.length).getDisplayValues(), docs = {}, status = [];
-  var get = function (p) { if (!docs[p]) docs[p] = all[p] ? JSON.parse(all[p].json) : {}; return docs[p]; };
+  var get = function (p, readOnly) { if (readOnly && !docs[p]) return all[p] ? JSON.parse(all[p].json) : {}; if (!docs[p]) docs[p] = all[p] ? JSON.parse(all[p].json) : {}; return docs[p]; };
   rows.forEach(function (r, i) {
     if (!waiting_(r)) return;
     var keep = JSON.stringify(docs);
@@ -147,11 +147,17 @@ function inbox_(ss) {
     catch (err) { docs = JSON.parse(keep); status.push([i + 2, '⚠️ ' + err.message]); }
   });
   var paths = Object.keys(docs);
-  if (paths.length) { backup_(all); paths.forEach(function (p, k) { docs[p]._w = 'sheet-' + new Date().getTime().toString(36) + k; }); save_(sh, all, paths.map(function (p) { return [p, docs[p]]; })); }
+  if (paths.length) {
+    backup_(all);
+    // Fail closed if the execution stops between saving data and acknowledging it.
+    status.forEach(function (s) {
+      if (/^✅/.test(s[1])) inn.getRange(s[0], 9).setValue('⏸ ตรวจยอดก่อนลองใหม่ ถ้ายังไม่ลงให้ล้างสถานะ ถ้าลงแล้วใส่ ✅');
+    });
+    SpreadsheetApp.flush(); paths.forEach(function (p, k) { docs[p]._w = 'sheet-' + new Date().getTime().toString(36) + k; }); save_(sh, all, paths.map(function (p) { return [p, docs[p]]; })); }
   status.forEach(function (s) { if (rows[s[0] - 2][8] !== s[1]) inn.getRange(s[0], 9).setValue(s[1]); });
 }
 // แถวที่กรอกครบพอจะลงได้และยังไม่ได้ลง (แถว ⚠️ แก้แล้วแอปลองใหม่ให้เอง)
-function waiting_(r) { return !/^✅/.test(r[8]) && (r[1].trim() === 'แก้ข้อมูล' || !!(r[0].trim() && r[1].trim() && r[2].trim())); }
+function waiting_(r) { return !/^(✅|⏸)/.test(r[8]) && (r[1].trim() === 'แก้ข้อมูล' || !!(r[0].trim() && r[1].trim() && r[2].trim())); }
 function inboxRow_(r, get, id) {
   var kind = r[1].trim();
   // แก้ละเอียด (สำหรับ Claude): หมวด = path, หมายเหตุ = {"merge":{…},"append":{"ชื่อลิสต์":[…]}}
@@ -163,9 +169,11 @@ function inboxRow_(r, get, id) {
     return;
   }
   var date = r[0].trim(); if (!/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date)) throw new Error('วันที่ต้องเป็นแบบ 2026-12-25');
-  var amt = Number(String(r[2]).replace(/,/g, '')); if (!isFinite(amt) || r[2] === '') throw new Error('จำนวนไม่ถูกต้อง');
+  if (new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date) throw new Error('ไม่มีวันนี้ในปฏิทิน');
+  if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(r[2])) throw new Error('ตรวจจำนวนเงินและทศนิยมไม่เกิน 2 ตำแหน่ง');
+  var amt = Number(String(r[2]).replace(/,/g, '')); if (!Number.isSafeInteger(Math.round(amt * 100)) || r[2] === '') throw new Error('จำนวนไม่ถูกต้อง');
   if (kind !== 'ปรับยอด' && !(amt > 0)) throw new Error('จำนวนต้องมากกว่า 0');
-  var ym = r[7].trim() || cycleOf_(date); if (!/^20\d\d-\d\d$/.test(ym)) throw new Error('รอบต้องเป็นแบบ 2026-12');
+  var ym = r[7].trim() || cycleOf_(date, (get('fin/config', true) || {}).payday); if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(ym)) throw new Error('รอบต้องเป็นแบบ 2026-12');
   var A = get('fin/accounts'), c = get('cycles/' + ym), who = r[4].trim(), note = r[6].trim();
   if (!Array.isArray(A.items)) throw new Error('ยังไม่มีบัญชี');
   var acct = function (s) {
@@ -184,11 +192,19 @@ function inboxRow_(r, get, id) {
   else throw new Error('ประเภทต้องเป็น จ่าย เข้า โอน หรือ ปรับยอด');
   A.at = now_().replace(' ', 'T');
 }
-// รอบเงินเดือน: วันที่ 25 (ตรงเสาร์-อาทิตย์เลื่อนมาวันศุกร์) ถ้าเงินเข้าวันอื่นให้ใส่ช่อง "รอบ" เอง
-function cycleOf_(date) {
-  var p = date.split('-').map(Number), pay = new Date(Date.UTC(p[0], p[1] - 1, 25)), w = pay.getUTCDay();
-  var day = w === 6 ? 24 : w === 0 ? 23 : 25, y = p[0], m = p[1]; if (p[2] < day) { m--; if (!m) { m = 12; y--; } }
-  return y + '-' + ('0' + m).slice(-2);
+function cycleOf_(date, rules) {
+  rules = rules || {};
+  var ym = date.slice(0, 7), pay = (rules.overrides || {})[ym];
+  if (!pay) {
+    var d = new Date(ym + '-' + ('0' + (rules.day || 25)).slice(-2) + 'T00:00:00Z');
+    var holidays = (rules.holidays || []).map(function (h) { return h.date; });
+    for (var i = 0; i < 10; i++) {
+      if (d.getUTCDay() % 6 && holidays.indexOf(d.toISOString().slice(0, 10)) < 0) break;
+      d.setUTCDate(d.getUTCDate() - 1);
+    }
+    pay = d.toISOString().slice(0, 10);
+  }
+  return date >= pay ? ym : new Date(Date.UTC(Number(ym.slice(0,4)), Number(ym.slice(5)) - 2, 1)).toISOString().slice(0,7);
 }
 function merge_(d, x) { Object.keys(x).forEach(function (k) { if (k === '__proto__') return; var v = x[k]; if (v === null) delete d[k]; else if (typeof v === 'object' && !Array.isArray(v) && d[k] && typeof d[k] === 'object' && !Array.isArray(d[k])) merge_(d[k], v); else d[k] = v; }); }
 
@@ -248,9 +264,20 @@ function read_(sh) {
   return all;
 }
 function save_(sh, all, list) {
-  list.forEach(function (x) {
-    var a = all[x[0]], ver = (a ? a.ver : 0) + 1, at = a ? a.row : sh.getLastRow() + 1; put_(sh, at, [row_(x[0], ver, x[1])]);
-    all[x[0]] = { row: at, ver: ver, w: x[1]._w, json: JSON.stringify(x[1]) };
+  if (!list.length) return;
+  var last = sh.getLastRow(), next = last + 1, first = next, end = 0;
+  var updates = list.map(function (x) {
+    var a = all[x[0]], ver = a ? a.ver + 1 : 1, at = a ? a.row : next++;
+    first = Math.min(first, at); end = Math.max(end, at);
+    return { at: at, row: row_(x[0], ver, x[1]), data: x[1] };
+  });
+  // One range write for the complete set, preserving intervening storage rows.
+  var rows = first <= last && end > first ? sh.getRange(first, 1, Math.min(last, end) - first + 1, sh.getLastColumn()).getValues() : [];
+  updates.forEach(function (u) { rows[u.at - first] = u.row; });
+  put_(sh, first, rows);
+  SpreadsheetApp.flush();
+  updates.forEach(function (u) {
+    all[u.row[0]] = { row: u.at, ver: Number(u.row[1]), w: u.data._w, json: JSON.stringify(u.data) };
   });
   bump_();
 }
