@@ -197,6 +197,43 @@
 
   /* ---------- หน้าเชื่อมต่อ ---------- */
   let box;
+  // Local privacy curtain only. No additional credentials or account changes.
+  let cover, idleTimer, lastUse=Date.now();
+  const coverKey="money.coverMinutes";
+  function coverScreen(){
+    if(!ready || box || cover?.open || !document.body || recovering)return;
+    cover=document.createElement("dialog");
+    cover.className="screenCover";
+    cover.setAttribute("aria-label","พักหน้าจอ");
+    cover.innerHTML='<div><h2>ซ่อนข้อมูลการเงินอยู่</h2><p>การซิงก์ยังทำงานตามปกติ</p><button class="btn">แสดงข้อมูล</button></div>';
+    document.body.append(cover);
+    cover.oncancel=e=>e.preventDefault();
+    cover.querySelector("button").onclick=()=>{cover.close();cover.remove();lastUse=Date.now();armCover()};
+    cover.showModal();
+  }
+  function armCover(){
+    clearTimeout(idleTimer);
+    const delay=Number(LS.get(coverKey))*60000;
+    if(!delay || cover?.open)return;
+    const remaining=delay-(Date.now()-lastUse);
+    if(remaining>0)idleTimer=setTimeout(armCover,remaining);
+    else coverScreen();
+  }
+  for(const event of ["pointerdown","keydown","input","scroll"])document.addEventListener(event,()=>{
+    if(!cover?.open){lastUse=Date.now();armCover()}
+  },{capture:true,passive:true});
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden && LS.get(coverKey))coverScreen();
+    else armCover();
+  });
+  document.addEventListener("click",e=>{if(e.target.closest("[data-cover]"))coverScreen()});
+  document.addEventListener("change",e=>{
+    if(e.target.id!=="coverMinutes")return;
+    if(!LS.set(coverKey,Number(e.target.value)))tell("จำค่าบนเครื่องไม่ได้");
+    lastUse=Date.now();armCover();
+  });
+  window.coverMinutes=()=>Number(LS.get(coverKey))||0;
+  document.addEventListener("DOMContentLoaded",armCover);
   function hide() { if (box) { box.remove(); box = null; } }
   function show(msg, pre) {
     if (!document.body) return document.addEventListener("DOMContentLoaded", () => show(msg, pre));
@@ -577,14 +614,15 @@ details.ptrip > summary::before { content: "▸"; color: var(--muted); width: 10
     <nav id="sidenav"></nav>
     <div class="side-foot">
       <div class="sync" id="sync">กำลังโหลด…</div>
+      <button class="theme-btn" data-cover>ซ่อนหน้าจอ</button>
       <button class="theme-btn" id="themeBtn" title="สลับโหมดสว่าง/มืด">◐ สลับโหมดสี</button>
     </div>
   </aside>
-  <div class="phoneBar"><strong>฿ เงินของฉัน</strong><span id="phoneSync" role="status">กำลังโหลด…</span></div><main class="main" id="view"></main>
+  <div class="phoneBar"><button type="button" class="btn sm" data-cover>ซ่อนหน้าจอ</button><span id="phoneSync" role="status">กำลังโหลด…</span></div><main class="main" id="view"></main>
 </div>
 <nav class="bottombar" aria-label="เมนูหลัก" id="bottomnav"></nav>
 <dialog id="phoneMenu" aria-label="เมนูเพิ่มเติม"><form method="dialog"><button class="btn sm" style="float:right">ปิด</button></form><h2>เพิ่มเติม</h2><div class="stack"><button class="btn" data-go="income">รายได้และเงินทดรอง</button><button class="btn" data-go="overview">ภาพรวมและแนวโน้ม</button><button class="btn" data-go="plan">แผนโปะหนี้</button><button class="btn" data-go="setup">ตั้งค่าและข้อมูลสำรอง</button><button class="btn" id="phoneTheme">สลับโหมดสี</button></div></dialog>
-<style>.phoneBar{display:none}#phoneMenu{border:1px solid var(--border);border-radius:20px;padding:20px;background:var(--surface);color:inherit;width:min(92vw,420px)}#phoneMenu::backdrop{background:#071f2a77}#phoneMenu button{min-height:44px}
+<style>.screenCover[open]{position:fixed;inset:0;display:grid;place-items:center;background:var(--surface);color:var(--text);margin:0;border:0;text-align:center;max-width:none;max-height:none;width:100%;height:100%;box-sizing:border-box}.screenCover::backdrop{background:var(--surface)}.phoneBar [data-cover]{white-space:nowrap;min-height:44px}.phoneBar{display:none}#phoneMenu{border:1px solid var(--border);border-radius:20px;padding:20px;background:var(--surface);color:inherit;width:min(92vw,420px)}#phoneMenu::backdrop{background:#071f2a77}#phoneMenu button{min-height:44px}
 @media(max-width:860px){.app{flex-direction:column}.phoneBar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;font-size:14px}.phoneBar strong{white-space:nowrap}#phoneSync{font-size:12px;text-align:right;color:var(--text-2)}.bottombar button{min-height:50px;font-size:12px;min-width:0}.bottombar button[data-go="spend"] .ic{background:var(--accent);color:white;border-radius:20px;padding:1px 12px;font-size:20px}.strategy .stat{min-width:0;overflow-wrap:anywhere}.card input.inp{max-width:100%}.main .card .stat .value{font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere}}</style>
 <div id="modal"></div>
 <input type="file" id="attFile" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" hidden aria-label="เลือกไฟล์แนบ">
@@ -1352,13 +1390,62 @@ function strategyCard(panel) {
   };input.oninput();
 }
 
+function expenseFingerprint(x) {
+  if (!x.date || x.adj || !Number.isFinite(x.amount)) return null;
+  return JSON.stringify([x.date,Math.round(x.amount*100),x.cat||"other",x.via||"cash",x.acct||"",x.trip||"",
+    String(x.note||"").normalize("NFC").trim().replace(/\s+/g," ").toLowerCase()]);
+}
+function expenseMatches(cycles) {
+  const groups=new Map();
+  for(const [month,cycle] of Object.entries(cycles)) {
+    for(const item of cycle.spend||[]) {
+      const key=expenseFingerprint(item);
+      if(!key)continue;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push({month,item});
+    }
+  }
+  return Array.from(groups.values()).filter(g=>g.length>1).sort((a,b)=>b[0].item.date.localeCompare(a[0].item.date));
+}
+function confirmExpense(candidate,original) {
+  const key=expenseFingerprint(candidate);
+  if(!key || (original && key===expenseFingerprint(original)))return true;
+  const matches=Object.values(st.cycles).some(c=>(c.spend||[]).some(x=>x!==original && expenseFingerprint(x)===key));
+  return !matches || confirm("พบรายการวันที่ "+dLabel(candidate.date,"y")+" จำนวน "+money(candidate.amount,2)+" บาท ที่หมวด ช่องทาง และโน้ตตรงกัน หากเป็นคนละรายการให้กดตกลงเพื่อบันทึกเพิ่ม");
+}
+function reviewExpenses(panel,groups) {
+  const refs=[];
+  panel.innerHTML=`<details><summary style="cursor:pointer"><b>ตรวจรายการที่คล้ายกัน · ${groups.length} กลุ่ม</b></summary>
+    <p class="small t2">วันที่ ยอด หมวด ช่องทาง ทริป และโน้ตตรงกัน อาจเป็นคนละรายการ ระบบยังเก็บและนับทุกรายการ</p>
+    ${groups.map(group=>{
+      const x=group[0].item;
+      return `<div style="border-top:1px solid var(--border);padding:12px 0;overflow-wrap:anywhere"><b>${dLabel(x.date,"y")} · ${money(x.amount,2)} บาท × ${group.length}</b>
+        <p class="small">${esc(catInfo(x.cat)[2])} · ${esc(x.acct || x.via || "เงินสด")} · ${esc(x.note||"ไม่มีโน้ต")}</p>
+        <div class="actions" style="flex-wrap:wrap">${group.map((ref,i)=>{
+          const pos=refs.push(ref)-1;
+          return ref.item.id ? `<button class="btn sm" data-review="${pos}">ตรวจรายการ ${i+1} · ${esc(ref.month)}</button>` : "";
+        }).join("")}</div></div>`;
+    }).join("")}</details>`;
+  panel.querySelectorAll("[data-review]").forEach(el=>el.onclick=()=>{
+    const ref=refs[Number(el.dataset.review)];
+    const items=(st.cycles[ref.month]?.spend||[]).filter(x=>x.id===ref.item.id);
+    if(items.length!==1 || items[0]!==ref.item)return toast("รายการเปลี่ยนหรือรหัสซ้ำ โปรดตรวจอีกครั้ง");
+    openSpendModal(ref.month,ref.item.id);
+  });
+}
 function moneyTools(v) {
   const panel = document.createElement("section");
   panel.className="card"; panel.style.marginBottom="14px";
-  if (st.page==="debts") strategyCard(panel);
+  if(st.page==="spend"){
+    const groups=expenseMatches(st.cycles);
+    if(!groups.length)return;
+    reviewExpenses(panel,groups);
+  } else if (st.page==="debts") strategyCard(panel);
   else if (st.page==="overview") insightCard(panel);
   else if (st.page === "setup") {
     panel.innerHTML = '<div class="card-head"><h2>ข้อมูลสำรองและการซิงก์</h2></div><p class="small">สำเนา JSON ไม่รวมไฟล์แนบ การกู้คืนใช้สำเนาใน Google Drive และสร้างสำเนาก่อนย้อนข้อมูล</p><div class="actions" style="flex-wrap:wrap"><button class="btn" data-recovery="retry">ซิงก์อีกครั้ง</button><button class="btn" data-recovery="export">ดาวน์โหลด JSON</button><button class="btn" data-recovery="unsent">ดาวน์โหลดรายการที่ส่งไม่สำเร็จ</button><button class="btn" data-recovery="list">ดูสำเนาและกู้คืน</button></div><div id="recoveryResult" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:8px;margin-top:10px"></div>';
+    panel.insertAdjacentHTML("beforeend",'<label class="small">ซ่อนหน้าจออัตโนมัติเมื่อสลับแอปหรือไม่ได้ใช้งาน <select class="inp" id="coverMinutes"><option value="0">ปิด</option><option value="1">1 นาที</option><option value="5">5 นาที</option><option value="15">15 นาที</option></select></label><p class="small t2">จำเฉพาะเครื่องนี้ ป้องกันคนมองหน้าจอชั่วคราว กดแสดงได้โดยไม่ต้องใส่รหัส</p>');
+    panel.querySelector("#coverMinutes").value=String(window.coverMinutes());
   } else if (st.page === "income") {
     const entries=cfg().workLedger || [], balance=workTotals(entries);
     const kinds={advance:"รับเงินทดรอง",cost:"จ่ายแทนบริษัท",refund:"รับเงินเบิกคืน",return:"คืนเงินบริษัท"};
@@ -1708,7 +1795,7 @@ function spendCard(ym, s) {
   const viaName = Object.fromEntries(spendVias(ym).map(([k, n]) => [k, n.replace("💳 ", "")])); const nonCash = r2(s.spentAll - s.spentCash);
   return `<div class="card"><div class="card-head"><h2>🍜 ใช้จ่ายรายวัน</h2><div class="right small muted">รอบนี้ ${money(s.spentAll)}</div></div>
     ${isCur ? `<div class="spend-form">${(() => { const tr = spTrip(); if (!tr) return ""; const on = st.spTripOn !== false; const sign = CUR_SIGN[tr.cur] || ""; const fx = on && tr.cur && tr.cur !== "THB" && st.spFx;
-        return `<div class="cats" style="margin-bottom:6px"><button class="chip ${on ? "on" : ""}" id="spTrip">✈️ ${esc(tr.name)}</button>${on && tr.cur && tr.cur !== "THB" ? `<button class="chip ${fx ? "" : "on"}" data-spfx="0">฿ บาท</button><button class="chip ${fx ? "on" : ""}" data-spfx="1">${sign} ${tr.cur}${tr.rate ? ` (${tr.rate})` : ""}</button>` : ""}</div>`; })()}<input class="inp amt big" id="spAmt" type="number" step="${spFxOn() ? "0.01" : "1"}" inputmode="decimal" placeholder="${spFxOn() ? (CUR_SIGN[spTrip().cur] || "") + "0" : "฿0"}" aria-label="จำนวนเงิน">
+        return `<div class="cats" style="margin-bottom:6px"><button class="chip ${on ? "on" : ""}" id="spTrip">✈️ ${esc(tr.name)}</button>${on && tr.cur && tr.cur !== "THB" ? `<button class="chip ${fx ? "" : "on"}" data-spfx="0">฿ บาท</button><button class="chip ${fx ? "on" : ""}" data-spfx="1">${sign} ${tr.cur}${tr.rate ? ` (${tr.rate})` : ""}</button>` : ""}</div>`; })()}<input class="inp amt big" id="spAmt" type="number" step="0.01" inputmode="decimal" placeholder="${spFxOn() ? (CUR_SIGN[spTrip().cur] || "") + "0" : "฿0"}" aria-label="จำนวนเงิน">
       <div class="small muted" id="spFxHint" ${spFxOn() ? "" : "hidden"}></div>
       <div class="cats">${SPEND_CATS.map(([k, ic, n]) => `<button class="chip ${k === cat ? "on" : ""}" data-spcat="${k}">${ic} ${n}</button>`).join("")}</div>
       ${quickSpends().length ? `<div class="small muted" style="margin:2px 0 4px">แตะเพื่อจดซ้ำ (เติมฟอร์ม แล้วกดบันทึก)</div><div class="cats">${quickSpends().map((q, i) => `<button class="chip" data-spq="${i}">${(SPEND_CATS.find(([k]) => k === q.cat) || SPEND_CATS[5])[1]} ${esc(q.note || "")} ${money(q.amount)}</button>`).join("")}</div>` : ""}
@@ -1825,9 +1912,10 @@ function openSpendModal(ym, id) {
   el.querySelectorAll("[data-secat]").forEach((b) => b.onclick = () => { cat = b.dataset.secat; el.querySelectorAll("[data-secat]").forEach((y) => y.classList.toggle("on", y === b)); });
   let armed = false;
   $("#seDel").onclick = () => { if (!armed) { armed = true; $("#seDel").textContent = "แตะอีกครั้งเพื่อยืนยันลบ"; return; } editCycle(ym, (c) => { c.spend = (c.spend || []).filter((e) => e.id !== id); if (x.via === "cash" || !x.via) acctMove(c, x.acct, x.amount); }); close(); toast("ลบแล้ว"); };
-  $("#seSave").onclick = () => { const amt = num($("#seAmt").value); if (!amt || amt <= 0) { toast("ใส่ยอด"); return; } const date = $("#seDate").value || x.date;
+  $("#seSave").onclick = () => { if(!/^\d+(?:\.\d{1,2})?$/.test($("#seAmt").value))return toast("ตรวจทศนิยมไม่เกิน 2 ตำแหน่ง"); const amt = num($("#seAmt").value); if (!amt || amt <= 0) { toast("ใส่ยอด"); return; } const date = $("#seDate").value || x.date;
     const pv = parseVia($("#seVia").value); const upd = { ...x, amount: amt, date, note: $("#seNote").value.trim(), cat, via: pv.via }; if (amt !== x.amount) { delete upd.fx; delete upd.rate; } if ($("#seOne").checked) upd.oneoff = true; else delete upd.oneoff; delete upd.acct; if (pv.acct) upd.acct = pv.acct;
     const target = date >= payday(ym).date && date < payday(ymAdd(ym, 1)).date ? ym : cycleOfDate(date);
+    if(!confirmExpense(upd,x))return;
     const undo = (c) => { if (x.via === "cash" || !x.via) acctMove(c, x.acct, x.amount); };
     if (target === ym) editCycle(ym, (c) => { c.spend = (c.spend || []).map((e) => e.id === id ? upd : e); undo(c); acctMove(c, upd.acct, -amt); });
     else { editCycle(ym, (c) => { c.spend = (c.spend || []).filter((e) => e.id !== id); undo(c); }); editCycle(target, (c) => { c.spend = (c.spend || []).concat([upd]); if (upd.via === "cash" || !upd.via) acctMove(c, upd.acct, -amt); }); }
@@ -2117,12 +2205,14 @@ function spTrip() { const t = todayStr(); return tripOnDate(t) || trips().find((
 function spFxOn() { const tr = spTrip(); return !!(tr && st.spTripOn !== false && tr.cur && tr.cur !== "THB" && st.spFx); }
 function bindSpend(v, ym) {
   v.querySelectorAll("[data-spcat]").forEach((el) => el.onclick = () => { st.spendCat = el.dataset.spcat; v.querySelectorAll("[data-spcat]").forEach((x) => x.classList.toggle("on", x === el)); });
-  const save = () => { const raw = num($("#spAmt").value); if (!raw || raw <= 0) { toast("ใส่จำนวนเงิน"); return; } const key = $("#spVia").value; st.spendVia = key; const pv = parseVia(key);
+  const save = () => { if(!/^\d+(?:\.\d{1,2})?$/.test($("#spAmt").value))return toast("ใส่จำนวนเงินไม่เกิน 2 ตำแหน่งทศนิยม"); const raw = num($("#spAmt").value); if (!raw || raw <= 0) { toast("ใส่จำนวนเงิน"); return; } const key = $("#spVia").value; st.spendVia = key; const pv = parseVia(key);
     const tr = spTrip(), onTrip = !!tr && st.spTripOn !== false, fx = onTrip && spFxOn();
     if (fx && !tr.rate) { toast("ใส่เรทแลกเงินในการ์ดทริปก่อน"); return; }
     const amt = fx ? r2(raw * tr.rate) : raw;
     const date = $("#spDate")?.value || todayStr(); const yy = date >= payday(ym).date ? ym : cycleOfDate(date);
-    editCycle(yy, (c) => { c.spend = (c.spend || []).concat([{ id: "s" + Date.now().toString(36), date, amount: amt, cat: st.spendCat || "food", note: $("#spNote").value.trim(), ...pv, ...(onTrip ? { trip: tr.id } : {}), ...(fx ? { fx: raw, rate: tr.rate } : {}) }]); acctMove(c, pv.acct, -amt); });
+    const candidate = { id: "s" + Date.now().toString(36), date, amount: amt, cat: st.spendCat || "food", note: $("#spNote").value.trim(), ...pv, ...(onTrip ? { trip: tr.id } : {}), ...(fx ? { fx: raw, rate: tr.rate } : {}) };
+    if(!confirmExpense(candidate))return;
+    editCycle(yy,c=>{ c.spend=(c.spend||[]).concat([candidate]); acctMove(c,pv.acct,-amt); });
     toast(`บันทึก ${fx ? (CUR_SIGN[tr.cur] || "") + money(raw, raw % 1 ? 2 : 0) + " = " : ""}${money(amt, amt % 1 ? 2 : 0)} บาท${onTrip ? " ในทริป" + tr.name : ""}${pv.acct ? " จาก " + pv.acct : ""} แล้ว${pv.via === AIS_VIA ? ` · ขึ้นบิล AIS ครบกำหนด ${dLabel(ymAdd(ymOf(date), 1) + "-23")}` : ""}`); };
   if ($("#spTrip")) $("#spTrip").onclick = () => { st.spTripOn = st.spTripOn === false; renderAll(); };
   v.querySelectorAll("[data-spfx]").forEach((el) => el.onclick = () => { st.spFx = el.dataset.spfx === "1"; renderAll(); });
