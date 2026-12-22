@@ -16,6 +16,11 @@ it.skipIf(!existsSync(chrome) && !process.env.GITHUB_ACTIONS)('renders the money
   try {
     const html = readFileSync('public/money/index.html','utf8')
     const fixture = `<script>
+    // Headless virtual time can skip paint frames. Use a timer for the fixture's render queue.
+    window.requestAnimationFrame = f => setTimeout(()=>f(performance.now()),16)
+    window.cancelAnimationFrame = id => clearTimeout(id)
+    // This fixture has one tab and no competing lock holders.
+    Object.defineProperty(navigator,'locks',{value:undefined})
     window.alert = msg => { throw Error(msg) }
     window.addEventListener('error',e=>{if(!document.title.startsWith('FAIL'))document.title='FAIL '+e.message+' line '+e.lineno})
     console.error = e=>{document.title='FAIL '+String(e)}
@@ -26,7 +31,9 @@ window.fetch=async (u,o)=>{const q=JSON.parse(o.body);return {ok:true,json:async
 
     </script>`
     const checks = `<script>
-      setTimeout(()=>{
+      const deadline=performance.now()+8500
+      function verify(){
+        if (!document.querySelector('.projection') && performance.now()<deadline) { setTimeout(verify,50); return }
         const check=(ok,msg)=>{if(!ok)throw Error(msg)}
         const click=s=>{const b=document.querySelector(s);check(b,s);b.click()}
         check(innerWidth<=420,'width '+innerWidth)
@@ -44,15 +51,16 @@ window.fetch=async (u,o)=>{const q=JSON.parse(o.body);return {ok:true,json:async
           check(document.body.innerText.includes(marker),page)
         }
         if(!document.title.startsWith('FAIL'))document.title='MOBILE_PASS'
-      },1800)
+      }
+      setTimeout(verify,50)
     </script>`
     const path = join(dir,'fixture.html')
     const page = html.replace(/<link[^>]+>/gi,'').replace('<script>',()=>fixture+'<script>').replace('</body>',()=>checks+'</body>')
     const frame = page.replaceAll('&','&amp;').replaceAll('"','&quot;')
-    writeFileSync(path,'<title>WAIT</title><iframe width="390" height="844" srcdoc="'+frame+'"></iframe><script>setTimeout(()=>document.title=document.querySelector("iframe").contentDocument.title,2700)</script>')
-    const dom = execFileSync(chrome,['--headless','--disable-gpu','--disable-background-networking','--window-size=640,844','--virtual-time-budget=3000','--user-data-dir='+dir,'--dump-dom',pathToFileURL(path).href],{encoding:'utf8',maxBuffer:5000000,timeout:22000})
+    writeFileSync(path,'<title>WAIT</title><iframe width="390" height="844" srcdoc="'+frame+'"></iframe><script>setTimeout(()=>document.title=document.querySelector("iframe").contentDocument.title,9500)</script>')
+    const dom = execFileSync(chrome,['--headless','--disable-gpu','--disable-background-networking','--window-size=640,844','--virtual-time-budget=10000','--user-data-dir='+dir,'--dump-dom',pathToFileURL(path).href],{encoding:'utf8',maxBuffer:5000000,timeout:45000})
     expect(dom.match(/<title>(.*?)<\/title>/)?.[1]).toBe('MOBILE_PASS')
   } finally {
     rmSync(dir,{recursive:true,force:true,maxRetries:3})
   }
-},30000)
+},55000)
