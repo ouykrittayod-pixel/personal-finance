@@ -643,3 +643,11 @@ Every feature route is lazy-loaded; React/React Router and Dexie are split into 
 - `src/lib/utils.test.ts` — `cn()` keeps `amount-*` sizes next to semantic colours.
 
 Tests run in Node by default; component tests opt into jsdom with a `// @vitest-environment jsdom` first line.
+
+---
+
+## เงินของฉัน (`/money/`)
+
+A separate single-file app served from `public/money/` at `/<repo>/money/`. It has its own service worker, so the main app's worker ignores that path.
+Data lives in the owner's Google Sheet behind a Google Apps Script web app (`money-backend/Code.gs`); setup steps are at `/money/setup.html`.
+The web app URL and access key are entered once per device and are never in this repository. Keep it that way: this repo is public.

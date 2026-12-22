@@ -1,0 +1,275 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; base-uri 'none'">
+<title>ติดตั้งที่เก็บข้อมูล · เงินของฉัน</title><link rel="icon" href="icon-192.png">
+<style>body{font:16px/1.65 system-ui,"Noto Sans Thai",sans-serif;margin:0;background:#f4f5f7;color:#16181b}main{max-width:720px;margin:auto;padding:24px 18px 60px}h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:26px 0 6px}ol{padding-left:22px}li{margin:6px 0}button,.b{font:inherit;font-weight:600;display:inline-block;background:#2a78d6;color:#fff;border:0;border-radius:9px;padding:11px 18px;text-decoration:none;cursor:pointer}textarea{width:100%;box-sizing:border-box;height:130px;font:12px/1.4 ui-monospace,monospace;margin-top:10px;border:1px solid #d5d8dc;border-radius:9px;padding:10px}.n{background:#fff;border:1px solid #e3e5e8;border-radius:10px;padding:10px 14px}
+@media(prefers-color-scheme:dark){body{background:#15171a;color:#e9eaec}.n,textarea{background:#1f2226;border-color:#363a40;color:inherit}}</style></head><body><main>
+<h1>ติดตั้งที่เก็บข้อมูล</h1><p>ทำครั้งเดียว แนะนำให้ทำบนคอม และล็อกอิน Google บัญชีที่จะเก็บข้อมูลไว้บัญชีเดียว</p>
+<h2>1. วางโค้ด</h2><ol><li><button id="c">คัดลอกโค้ด</button></li><li>เปิด <a href="https://script.new" target="_blank" rel="noopener">script.new</a> ลบโค้ดเดิมในช่องให้หมด แล้ววาง</li><li>กดไอคอนบันทึก (Ctrl+S)</li></ol><textarea id="t" readonly aria-label="โค้ด">/**
+ * เงินของฉัน — ที่เก็บข้อมูลบน Google Sheets
+ *
+ * ใช้ครั้งแรก: เลือกฟังก์ชัน setup แล้วกด &quot;เรียกใช้&quot; (Run)
+ * แล้วกด การทำให้ใช้งานได้ &gt; การทำให้ใช้งานได้รายการใหม่ &gt; เว็บแอป
+ *   ดำเนินการในฐานะ: ฉัน   /   ผู้ที่มีสิทธิ์เข้าถึง: ทุกคน
+ * &quot;ทุกคน&quot; เรียกได้ แต่ไม่มีรหัสจะไม่ได้ข้อมูลใด ๆ
+ *
+ * เปลี่ยนรหัส (เช่น มือถือหาย): เรียกใช้ newKey — เครื่องเดิมทุกเครื่องต้องใส่รหัสใหม่
+ */
+var FOLDER = &#x27;เงินของฉัน (ข้อมูลแอป)&#x27;;
+var BOOK = &#x27;เงินของฉัน · ข้อมูลแอป&#x27;;
+var S_DATA = &#x27;_ข้อมูลแอป&#x27;, S_IN = &#x27;ส่งเข้าแอป&#x27;;
+var CHUNK = 40000, FIRST = 5; // คอลัมน์ของ _ข้อมูลแอป: path, ver, _w, เวลา, ข้อมูลเป็นท่อน ๆ
+var IN_HEAD = [&#x27;วันที่&#x27;, &#x27;ประเภท&#x27;, &#x27;จำนวน&#x27;, &#x27;หมวด&#x27;, &#x27;บัญชี/บัตร&#x27;, &#x27;ไปบัญชี&#x27;, &#x27;หมายเหตุ&#x27;, &#x27;รอบ&#x27;, &#x27;สถานะ&#x27;];
+var CATS = [&#x27;food&#x27;, &#x27;coffee&#x27;, &#x27;travel&#x27;, &#x27;shop&#x27;, &#x27;fun&#x27;, &#x27;other&#x27;];
+var CARDS = [&#x27;kbank&#x27;, &#x27;ktc&#x27;, &#x27;paynext&#x27;, &#x27;ais&#x27;, &#x27;shopee&#x27;];
+
+/* ---------- ติดตั้ง ---------- */
+function setup() {
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    var ss = book_(), sh = ss.getSheetByName(S_DATA);
+    if (!sh) { sh = ss.insertSheet(S_DATA); sh.getRange(&#x27;A:Z&#x27;).setNumberFormat(&#x27;@&#x27;); sh.appendRow([&#x27;path&#x27;, &#x27;ver&#x27;, &#x27;w&#x27;, &#x27;at&#x27;, &#x27;json&#x27;]); sh.setFrozenRows(1); }
+    var inn = ss.getSheetByName(S_IN);
+    if (!inn) { inn = ss.insertSheet(S_IN); inn.getRange(&#x27;A:I&#x27;).setNumberFormat(&#x27;@&#x27;); inn.appendRow(IN_HEAD); inn.setFrozenRows(1); }
+    if (sh.getLastRow() &lt; 2) importBundle_(sh); else Logger.log(&#x27;มีข้อมูลอยู่แล้ว ไม่นำเข้าทับ&#x27;);
+    importFiles_(sh);
+    sh.hideSheet();
+  } finally { lock.releaseLock(); }
+  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === &#x27;refreshSheets&#x27;; }))
+    ScriptApp.newTrigger(&#x27;refreshSheets&#x27;).timeBased().everyMinutes(10).create();
+  prop_(&#x27;DIRTY&#x27;, &#x27;1&#x27;); refreshSheets();
+  if (!prop_(&#x27;KEY_HASH&#x27;)) newKey(); else Logger.log(&#x27;ใช้รหัสเดิม (ลืมรหัส ให้เรียกใช้ newKey)&#x27;);
+  Logger.log(&#x27;ติดตั้งเสร็จ ✅ ชีต: &#x27; + ss.getUrl());
+}
+
+function newKey() {
+  var k = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, &#x27;&#x27;).slice(0, 40);
+  prop_(&#x27;KEY_HASH&#x27;, hash_(k));
+  Logger.log(&#x27;รหัสเข้าแอป (เก็บไว้เอง อย่าส่งให้ใคร):\n\n&#x27; + k + &#x27;\n&#x27;);
+}
+
+function importBundle_(sh) {
+  var it = folder_().getFilesByName(&#x27;data.json&#x27;); if (!it.hasNext()) { Logger.log(&#x27;ไม่พบ data.json เริ่มแบบข้อมูลว่าง&#x27;); return; }
+  var docs = JSON.parse(it.next().getBlob().getDataAsString(&#x27;UTF-8&#x27;)).docs;
+  var rows = Object.keys(docs).sort().map(function (p) { return row_(p, 1, docs[p]); });
+  put_(sh, 2, rows); bump_(); Logger.log(&#x27;นำเข้าข้อมูล &#x27; + rows.length + &#x27; ชุด&#x27;);
+}
+// ไฟล์แนบเดิม (files-1.zip, files-2.zip, …) วางในโฟลเดอร์ทีหลังแล้วเรียกใช้ setup ซ้ำได้
+function importFiles_(sh) {
+  var dir = folder_(), it = dir.getFilesByName(&#x27;data.json&#x27;), map = JSON.parse(prop_(&#x27;FILEMAP&#x27;) || &#x27;{}&#x27;), n = 0, zips = 0; if (!it.hasNext()) return;
+  var meta = JSON.parse(it.next().getBlob().getDataAsString(&#x27;UTF-8&#x27;)).files || {}, all = dir.getFiles(), list = [];
+  while (all.hasNext()) { var f = all.next(); if (/^files-\d+\.zip$/.test(f.getName()) &amp;&amp; !prop_(&#x27;ZIP_&#x27; + f.getName())) list.push(f); }
+  list.forEach(function (z) {
+    Utilities.unzip(z.getBlob().setContentType(&#x27;application/zip&#x27;)).forEach(function (b) {
+      var id = b.getName().split(&#x27;/&#x27;).pop(); if (map[id] || !meta[id]) return;
+      map[id] = sub_(&#x27;ไฟล์แนบ&#x27;).createFile(b.setContentType(meta[id].type).setName(meta[id].name)).getId(); n++;
+      prop_(&#x27;FILEMAP&#x27;, JSON.stringify(map));
+    });
+    prop_(&#x27;ZIP_&#x27; + z.getName(), &#x27;1&#x27;); zips++;
+  });
+  // ชี้ลิงก์ในข้อมูลไปที่ไฟล์ใหม่ใน Drive
+  var docs = read_(sh), ch = [];
+  Object.keys(docs).forEach(function (p) {
+    var j = docs[p].json; Object.keys(map).forEach(function (id) { j = j.split(id).join(map[id]); });
+    if (j !== docs[p].json) { var d = JSON.parse(j); d._w = &#x27;files-&#x27; + new Date().getTime().toString(36) + ch.length; ch.push([p, d]); }
+  });
+  if (ch.length) save_(sh, docs, ch);
+  var left = Object.keys(meta).filter(function (id) { return !map[id]; }).length;
+  Logger.log(&#x27;ไฟล์แนบ: นำเข้า &#x27; + n + &#x27; ไฟล์&#x27; + (left ? &#x27; · ยังขาด &#x27; + left + &#x27; ไฟล์ (วาง files-*.zip ในโฟลเดอร์ แล้วเรียกใช้ setup อีกครั้ง)&#x27; : &#x27; · ครบแล้ว&#x27;));
+}
+
+/* ---------- ช่องทางที่แอปเรียก ---------- */
+function doGet() { return ContentService.createTextOutput(&#x27;ok&#x27;); }
+function doPost(e) {
+  var q; try { q = JSON.parse(e.postData.contents); } catch (_) { return out_({ error: &#x27;bad&#x27; }); }
+  var h = prop_(&#x27;KEY_HASH&#x27;);
+  if (!h || typeof q.key !== &#x27;string&#x27; || hash_(q.key) !== h) return out_({ error: &#x27;auth&#x27; });
+  if (!Object.prototype.hasOwnProperty.call(API, q.op)) return out_({ error: &#x27;bad&#x27; });
+  try { return out_(API[q.op](q)); } catch (err) { return out_({ error: &#x27;server&#x27;, msg: String(err &amp;&amp; err.message || err) }); }
+}
+
+var API = {
+  // ส่งเฉพาะชุดข้อมูลที่เครื่องนั้นยังไม่มี · q.have = {path: ver}
+  sync: function (q) {
+    var ss = book_(), inn = ss.getSheetByName(S_IN);
+    if (inn &amp;&amp; inn.getLastRow() &gt; 1 &amp;&amp; inn.getRange(2, 1, inn.getLastRow() - 1, IN_HEAD.length).getDisplayValues().some(waiting_)) locked_(function () { inbox_(ss); });
+    var rev = prop_(&#x27;REV&#x27;) || &#x27;0&#x27;; if (q.rev &amp;&amp; q.rev === rev) return { rev: rev, docs: {} };
+    // อ่านขณะถือล็อก จะได้ไม่เห็นข้อมูลที่เขียนไปครึ่งเดียว
+    return locked_(function () {
+      var all = read_(ss.getSheetByName(S_DATA)), have = q.have || {}, docs = {};
+      Object.keys(all).forEach(function (p) { if (all[p].ver !== have[p]) docs[p] = { ver: all[p].ver, data: JSON.parse(all[p].json) }; });
+      return { rev: prop_(&#x27;REV&#x27;) || &#x27;0&#x27;, docs: docs, gone: Object.keys(have).filter(function (p) { return !all[p]; }) };
+    });
+  },
+  // บันทึกทั้งชุดหรือไม่บันทึกเลย · list = [{path, data, base}] โดย base = _w ล่าสุดที่เครื่องนั้นเห็น
+  commit: function (q) {
+    var list = q.list || []; if (!list.length) return { ok: true, vers: {} };
+    list.forEach(function (x) { if (!/^(fin|cycles)\/[\w-]{1,40}$/.test(x.path) || !x.data || typeof x.data !== &#x27;object&#x27; || !x.data._w) throw new Error(&#x27;ข้อมูลไม่ถูกต้อง&#x27;); });
+    return locked_(function () {
+      var sh = book_().getSheetByName(S_DATA), all = read_(sh), vers = {};
+      // ส่งซ้ำหลังเน็ตหลุด: ครั้งก่อนบันทึกไปแล้ว
+      if (list.every(function (x) { return all[x.path] &amp;&amp; all[x.path].w === x.data._w; })) { list.forEach(function (x) { vers[x.path] = all[x.path].ver; }); return { ok: true, vers: vers }; }
+      if (list.some(function (x) { return ((all[x.path] &amp;&amp; all[x.path].w) || null) !== (x.base || null); })) {
+        var docs = {}; list.forEach(function (x) { var a = all[x.path]; docs[x.path] = a ? { ver: a.ver, data: JSON.parse(a.json) } : null; });
+        return { conflict: true, docs: docs };
+      }
+      backup_(all);
+      save_(sh, all, list.map(function (x) { return [x.path, x.data]; }));
+      list.forEach(function (x) { vers[x.path] = all[x.path].ver; });
+      return { ok: true, vers: vers };
+    });
+  },
+  upload: function (q) {
+    var type = String(q.type || &#x27;application/octet-stream&#x27;); if (!/^(image\/[\w.+-]+|application\/pdf)$/.test(type)) throw new Error(&#x27;แนบได้เฉพาะรูปกับ PDF&#x27;);
+    var b = Utilities.newBlob(Utilities.base64Decode(q.b64), type, String(q.name || &#x27;ไฟล์&#x27;).slice(0, 150));
+    var f = sub_(&#x27;ไฟล์แนบ&#x27;).createFile(b); return { id: f.getId(), contentType: type, sizeBytes: b.getBytes().length };
+  },
+  remove: function (q) {
+    var att = sub_(&#x27;ไฟล์แนบ&#x27;).getId(), f = DriveApp.getFileById(String(q.id)), ps = f.getParents(), mine = false;
+    while (ps.hasNext()) if (ps.next().getId() === att) mine = true;
+    if (!mine) throw new Error(&#x27;ไม่ใช่ไฟล์ของแอป&#x27;); f.setTrashed(true); return { ok: true };
+  },
+  // ชีต &quot;รายได้&quot;: ใช้ได้เฉพาะไฟล์ที่ตั้งไว้ในการตั้งค่าของแอป
+  sheet: function (q) {
+    var c = read_(book_().getSheetByName(S_DATA))[&#x27;fin/config&#x27;], id = c &amp;&amp; (JSON.parse(c.json).incomeSheet || {}).spreadsheetId; if (!id) return { error: &#x27;tool_error&#x27; };
+    var m = /^&#x27;(\d{4})&#x27;!([A-Z]+\d+(?::[A-Z]+\d+)?)$/.exec(String(q.range)); if (!m) return { error: &#x27;tool_error&#x27; };
+    var sh = SpreadsheetApp.openById(id).getSheetByName(m[1]); if (!sh) return { error: &#x27;tool_error&#x27; };
+    var r = sh.getRange(m[2]);
+    if (q.act === &#x27;get&#x27;) return { values: r.getDisplayValues() };
+    if (q.act === &#x27;set&#x27;) { r.setValues(q.values); return { ok: true }; }
+    if (q.act === &#x27;formula&#x27;) { if (!/^=[\d.]+\+[\d.]+$/.test(q.values[0][0])) throw new Error(&#x27;สูตรไม่ถูกต้อง&#x27;); r.setFormulas(q.values); return { ok: true }; }
+    return { error: &#x27;bad&#x27; };
+  }
+};
+
+/* ---------- แท็บ &quot;ส่งเข้าแอป&quot;: พิมพ์เองหรือให้ Claude เติมแถว แล้วแอปลงรายการและปรับยอดบัญชีให้ ---------- */
+function inbox_(ss) {
+  var inn = ss.getSheetByName(S_IN), last = inn.getLastRow(); if (last &lt; 2) return;
+  var sh = ss.getSheetByName(S_DATA), all = read_(sh), rows = inn.getRange(2, 1, last - 1, IN_HEAD.length).getDisplayValues(), docs = {}, status = [];
+  var get = function (p) { if (!docs[p]) docs[p] = all[p] ? JSON.parse(all[p].json) : {}; return docs[p]; };
+  rows.forEach(function (r, i) {
+    if (!waiting_(r)) return;
+    var keep = JSON.stringify(docs);
+    try { inboxRow_(r, get, &#x27;i&#x27; + new Date().getTime().toString(36) + i); status.push([i + 2, &#x27;✅ ลงแล้ว &#x27; + now_()]); }
+    catch (err) { docs = JSON.parse(keep); status.push([i + 2, &#x27;⚠️ &#x27; + err.message]); }
+  });
+  var paths = Object.keys(docs);
+  if (paths.length) { backup_(all); paths.forEach(function (p, k) { docs[p]._w = &#x27;sheet-&#x27; + new Date().getTime().toString(36) + k; }); save_(sh, all, paths.map(function (p) { return [p, docs[p]]; })); }
+  status.forEach(function (s) { if (rows[s[0] - 2][8] !== s[1]) inn.getRange(s[0], 9).setValue(s[1]); });
+}
+// แถวที่กรอกครบพอจะลงได้และยังไม่ได้ลง (แถว ⚠️ แก้แล้วแอปลองใหม่ให้เอง)
+function waiting_(r) { return !/^✅/.test(r[8]) &amp;&amp; (r[1].trim() === &#x27;แก้ข้อมูล&#x27; || !!(r[0].trim() &amp;&amp; r[1].trim() &amp;&amp; r[2].trim())); }
+function inboxRow_(r, get, id) {
+  var kind = r[1].trim();
+  // แก้ละเอียด (สำหรับ Claude): หมวด = path, หมายเหตุ = {&quot;merge&quot;:{…},&quot;append&quot;:{&quot;ชื่อลิสต์&quot;:[…]}}
+  if (kind === &#x27;แก้ข้อมูล&#x27;) {
+    if (!/^(fin|cycles)\/[\w-]{1,40}$/.test(r[3])) throw new Error(&#x27;path ไม่ถูกต้อง&#x27;);
+    var j; try { j = JSON.parse(r[6]); } catch (_) { throw new Error(&#x27;JSON ไม่ถูกต้อง&#x27;); }
+    var d = get(r[3]); merge_(d, j.merge || {});
+    Object.keys(j.append || {}).forEach(function (k) { if (d[k] &amp;&amp; !Array.isArray(d[k])) throw new Error(k + &#x27; ไม่ใช่ลิสต์&#x27;); d[k] = (d[k] || []).concat(j.append[k]); });
+    return;
+  }
+  var date = r[0].trim(); if (!/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date)) throw new Error(&#x27;วันที่ต้องเป็นแบบ 2026-12-25&#x27;);
+  var amt = Number(String(r[2]).replace(/,/g, &#x27;&#x27;)); if (!isFinite(amt) || r[2] === &#x27;&#x27;) throw new Error(&#x27;จำนวนไม่ถูกต้อง&#x27;);
+  if (kind !== &#x27;ปรับยอด&#x27; &amp;&amp; !(amt &gt; 0)) throw new Error(&#x27;จำนวนต้องมากกว่า 0&#x27;);
+  var ym = r[7].trim() || cycleOf_(date); if (!/^20\d\d-\d\d$/.test(ym)) throw new Error(&#x27;รอบต้องเป็นแบบ 2026-12&#x27;);
+  var A = get(&#x27;fin/accounts&#x27;), c = get(&#x27;cycles/&#x27; + ym), who = r[4].trim(), note = r[6].trim();
+  if (!Array.isArray(A.items)) throw new Error(&#x27;ยังไม่มีบัญชี&#x27;);
+  var acct = function (s) {
+    s = s.trim(); var hit = A.items.filter(function (x) { return x.name === s; }); if (!hit.length) hit = A.items.filter(function (x) { return s &amp;&amp; x.name.indexOf(s) &gt;= 0; });
+    if (hit.length !== 1) throw new Error(hit.length ? &#x27;ชื่อบัญชีตรงหลายบัญชี: &#x27; + s : &#x27;ไม่พบบัญชี: &#x27; + s); return hit[0];
+  };
+  var move = function (a, n) { a.amount = Math.round((a.amount + n) * 100) / 100; };
+  var add = function (k, x) { c[k] = (c[k] || []).concat([x]); };
+  if (kind === &#x27;จ่าย&#x27;) {
+    var cat = r[3].trim() || &#x27;other&#x27;; if (CATS.indexOf(cat) &lt; 0) throw new Error(&#x27;หมวดต้องเป็น &#x27; + CATS.join(&#x27; &#x27;));
+    if (CARDS.indexOf(who) &gt;= 0) add(&#x27;spend&#x27;, { id: &#x27;s&#x27; + id, date: date, amount: amt, cat: cat, note: note, via: who });
+    else { var a = acct(who); add(&#x27;spend&#x27;, { id: &#x27;s&#x27; + id, date: date, amount: amt, cat: cat, note: note, via: &#x27;cash&#x27;, acct: a.name }); move(a, -amt); }
+  } else if (kind === &#x27;เข้า&#x27;) { var b = acct(who); add(&#x27;extra&#x27;, { id: &#x27;x&#x27; + id, date: date, amount: amt, name: note || &#x27;เงินเข้า&#x27;, acct: b.name }); move(b, amt); }
+  else if (kind === &#x27;โอน&#x27;) { var f = acct(who), t = acct(r[5]); if (f === t) throw new Error(&#x27;บัญชีต้นทางกับปลายทางเหมือนกัน&#x27;); add(&#x27;transfers&#x27;, { id: &#x27;t&#x27; + id, date: date, amount: amt, from: f.name, to: t.name, note: note }); move(f, -amt); move(t, amt); }
+  else if (kind === &#x27;ปรับยอด&#x27;) { var g = acct(who), diff = Math.round((amt - g.amount) * 100) / 100; if (diff) { add(&#x27;moves&#x27;, { id: &#x27;m&#x27; + id, date: date, amount: diff, kind: &#x27;adj&#x27;, what: note || &#x27;แก้ยอดให้ตรงธนาคาร&#x27;, acct: g.name }); g.amount = amt; } }
+  else throw new Error(&#x27;ประเภทต้องเป็น จ่าย เข้า โอน หรือ ปรับยอด&#x27;);
+  A.at = now_().replace(&#x27; &#x27;, &#x27;T&#x27;);
+}
+// รอบเงินเดือน: วันที่ 25 (ตรงเสาร์-อาทิตย์เลื่อนมาวันศุกร์) ถ้าเงินเข้าวันอื่นให้ใส่ช่อง &quot;รอบ&quot; เอง
+function cycleOf_(date) {
+  var p = date.split(&#x27;-&#x27;).map(Number), pay = new Date(Date.UTC(p[0], p[1] - 1, 25)), w = pay.getUTCDay();
+  var day = w === 6 ? 24 : w === 0 ? 23 : 25, y = p[0], m = p[1]; if (p[2] &lt; day) { m--; if (!m) { m = 12; y--; } }
+  return y + &#x27;-&#x27; + (&#x27;0&#x27; + m).slice(-2);
+}
+function merge_(d, x) { Object.keys(x).forEach(function (k) { if (k === &#x27;__proto__&#x27;) return; var v = x[k]; if (v === null) delete d[k]; else if (typeof v === &#x27;object&#x27; &amp;&amp; !Array.isArray(v) &amp;&amp; d[k] &amp;&amp; typeof d[k] === &#x27;object&#x27; &amp;&amp; !Array.isArray(d[k])) merge_(d[k], v); else d[k] = v; }); }
+
+/* ---------- แท็บอ่านง่าย (อัปเดตทุก 10 นาทีเมื่อมีการแก้) ---------- */
+function refreshSheets() {
+  if (prop_(&#x27;DIRTY&#x27;) !== &#x27;1&#x27;) return;
+  var ss = book_(), all = {};
+  locked_(function () { prop_(&#x27;DIRTY&#x27;, &#x27;0&#x27;); all = read_(ss.getSheetByName(S_DATA)); });
+  var j = function (p) { return all[p] ? JSON.parse(all[p].json) : {}; };
+  table_(ss, &#x27;ยอดบัญชี&#x27;, [&#x27;บัญชี&#x27;, &#x27;ยอด&#x27;], (j(&#x27;fin/accounts&#x27;).items || []).map(function (x) { return [x.name, x.amount]; }));
+  var spend = [], move = [];
+  Object.keys(all).filter(function (p) { return /^cycles\//.test(p); }).forEach(function (p) {
+    var c = j(p), ym = p.slice(7);
+    (c.spend || []).forEach(function (x) { spend.push([x.date, ym, x.note || &#x27;&#x27;, x.cat, x.amount, x.acct || x.via]); });
+    (c.extra || []).forEach(function (x) { move.push([x.date, ym, &#x27;เงินเข้า&#x27;, x.name, x.amount, x.acct || &#x27;&#x27;]); });
+    (c.transfers || []).forEach(function (x) { move.push([x.date, ym, &#x27;โอน&#x27;, x.note || &#x27;&#x27;, x.amount, x.from + &#x27; → &#x27; + x.to]); });
+    (c.loans || []).forEach(function (x) { move.push([x.date, ym, &#x27;หนี้&#x27;, x.name, x.amount, x.acct || &#x27;&#x27;]); });
+    (c.moves || []).forEach(function (x) { move.push([x.date, ym, &#x27;อื่น ๆ&#x27;, x.what || &#x27;&#x27;, x.amount, x.acct || &#x27;&#x27;]); });
+  });
+  var desc = function (a, b) { return String(b[0]).localeCompare(String(a[0])); };
+  table_(ss, &#x27;รายจ่าย&#x27;, [&#x27;วันที่&#x27;, &#x27;รอบ&#x27;, &#x27;รายการ&#x27;, &#x27;หมวด&#x27;, &#x27;จำนวน&#x27;, &#x27;จ่ายจาก&#x27;], spend.sort(desc));
+  table_(ss, &#x27;เงินเข้าและโอน&#x27;, [&#x27;วันที่&#x27;, &#x27;รอบ&#x27;, &#x27;ประเภท&#x27;, &#x27;รายการ&#x27;, &#x27;จำนวน&#x27;, &#x27;บัญชี&#x27;], move.sort(desc));
+}
+function table_(ss, name, head, rows) {
+  var sh = ss.getSheetByName(name) || ss.insertSheet(name); sh.clearContents();
+  // ข้อความที่ขึ้นต้นด้วย = + - @ ต้องไม่กลายเป็นสูตร
+  var safe = [head].concat(rows).map(function (r) { return r.map(function (v) { return typeof v === &#x27;string&#x27; &amp;&amp; /^[=+\-@]/.test(v) ? &quot;&#x27;&quot; + v : v === undefined || v === null ? &#x27;&#x27; : v; }); });
+  sh.getRange(1, 1, safe.length, head.length).setValues(safe); sh.setFrozenRows(1);
+}
+
+/* ---------- ของใช้ภายใน ---------- */
+function prop_(k, v) { var P = PropertiesService.getScriptProperties(); if (v === undefined) return P.getProperty(k); P.setProperty(k, v); return v; }
+function hash_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return (&#x27;0&#x27; + (b &amp; 255).toString(16)).slice(-2); }).join(&#x27;&#x27;); }
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function now_() { return Utilities.formatDate(new Date(), &#x27;Asia/Bangkok&#x27;, &#x27;yyyy-MM-dd HH:mm&#x27;); }
+function locked_(fn) { var l = LockService.getScriptLock(); l.waitLock(20000); try { var r = fn(); SpreadsheetApp.flush(); return r; } finally { l.releaseLock(); } }
+function bump_() { prop_(&#x27;REV&#x27;, String(Number(prop_(&#x27;REV&#x27;) || 0) + 1)); prop_(&#x27;DIRTY&#x27;, &#x27;1&#x27;); }
+function folder_() { var id = prop_(&#x27;FOLDER_ID&#x27;); if (id) return DriveApp.getFolderById(id); var it = DriveApp.getFoldersByName(FOLDER), f = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER); prop_(&#x27;FOLDER_ID&#x27;, f.getId()); return f; }
+function sub_(name) { var k = &#x27;SUB_&#x27; + name, id = prop_(k); if (id) return DriveApp.getFolderById(id); var d = folder_(), it = d.getFoldersByName(name), f = it.hasNext() ? it.next() : d.createFolder(name); prop_(k, f.getId()); return f; }
+function book_() {
+  var id = prop_(&#x27;SHEET_ID&#x27;); if (id) return SpreadsheetApp.openById(id);
+  var ss = SpreadsheetApp.getActiveSpreadsheet(); if (!ss) { ss = SpreadsheetApp.create(BOOK); DriveApp.getFileById(ss.getId()).moveTo(folder_()); }
+  prop_(&#x27;SHEET_ID&#x27;, ss.getId()); return ss;
+}
+function row_(path, ver, data) {
+  var s = JSON.stringify(data), r = [path, String(ver), data._w || &#x27;&#x27;, now_()];
+  // ทุกท่อนขึ้นต้นด้วย ~ ชีตจะได้ไม่ตีความเป็นสูตรหรือตัวเลข
+  for (var i = 0; i &lt; s.length; i += CHUNK) r.push(&#x27;~&#x27; + s.slice(i, i + CHUNK)); return r;
+}
+function put_(sh, at, rows) {
+  var w = Math.max.apply(null, rows.map(function (r) { return r.length; }).concat([sh.getLastColumn()]));
+  sh.getRange(at, 1, rows.length, w).setNumberFormat(&#x27;@&#x27;).setValues(rows.map(function (r) { return r.concat(new Array(w - r.length).fill(&#x27;&#x27;)); }));
+}
+function read_(sh) {
+  var v = sh.getDataRange().getValues(), all = {};
+  for (var i = 1; i &lt; v.length; i++) if (v[i][0]) all[v[i][0]] = { row: i + 1, ver: Number(v[i][1]), w: String(v[i][2]) || null, json: v[i].slice(FIRST - 1).map(function (x) { return String(x).slice(1); }).join(&#x27;&#x27;) };
+  return all;
+}
+function save_(sh, all, list) {
+  list.forEach(function (x) {
+    var a = all[x[0]], ver = (a ? a.ver : 0) + 1, at = a ? a.row : sh.getLastRow() + 1; put_(sh, at, [row_(x[0], ver, x[1])]);
+    all[x[0]] = { row: at, ver: ver, w: x[1]._w, json: JSON.stringify(x[1]) };
+  });
+  bump_();
+}
+// สำรองวันละครั้งก่อนการแก้ครั้งแรกของวัน เก็บ 30 ไฟล์ล่าสุด
+function backup_(all) {
+  var day = now_().slice(0, 10); if (prop_(&#x27;BACKUP&#x27;) === day) return;
+  var docs = {}; Object.keys(all).forEach(function (p) { docs[p] = JSON.parse(all[p].json); });
+  var dir = sub_(&#x27;สำรอง&#x27;); dir.createFile(&#x27;สำรอง &#x27; + day + &#x27;.json&#x27;, JSON.stringify({ docs: docs }), &#x27;application/json&#x27;); prop_(&#x27;BACKUP&#x27;, day);
+  var fs = [], it = dir.getFiles(); while (it.hasNext()) fs.push(it.next());
+  fs.sort(function (a, b) { return b.getName().localeCompare(a.getName()); }).slice(30).forEach(function (f) { f.setTrashed(true); });
+}
+</textarea>
+<h2>2. เรียกใช้ setup</h2><ol><li>แถบด้านบนเลือกฟังก์ชัน <b>setup</b> แล้วกด <b>เรียกใช้ (Run)</b></li><li>กดอนุญาตสิทธิ์ ถ้าขึ้นว่า Google ยังไม่ได้ยืนยันแอปนี้ ให้กด <b>ขั้นสูง (Advanced)</b> แล้วกดไปยังโปรเจกต์ เพราะเป็นโค้ดในบัญชีของคุณเอง</li><li>รอจนบันทึกด้านล่างขึ้น “ติดตั้งเสร็จ ✅” แล้วเก็บ <b>รหัสเข้าแอป</b> ที่แสดงไว้</li></ol><p class="n">สิทธิ์ที่ขอคือ Google Sheets, Drive และตัวตั้งเวลา ใช้เก็บข้อมูล ไฟล์แนบ และไฟล์สำรองใน Drive ของคุณ อย่าส่งรหัสให้ใคร</p>
+<h2>3. ทำให้แอปเรียกได้</h2><ol><li>มุมขวาบนกด <b>การทำให้ใช้งานได้ (Deploy)</b> &gt; <b>รายการใหม่ (New deployment)</b></li><li>กดรูปเฟือง เลือก <b>เว็บแอป (Web app)</b></li><li>ดำเนินการในฐานะ: <b>ฉัน (Me)</b></li><li>ผู้ที่มีสิทธิ์เข้าถึง: <b>ทุกคน (Anyone)</b> ไม่ใช่ “ทุกคนที่มีบัญชี Google”</li><li>กดทำให้ใช้งานได้ แล้วคัดลอกลิงก์ที่ลงท้ายด้วย <b>/exec</b></li></ol><p class="n">“ทุกคน” หมายถึงใครก็เรียกลิงก์ได้ แต่ถ้าไม่มีรหัสจะไม่ได้ข้อมูลอะไรกลับไป</p>
+<h2>4. เชื่อมแอป</h2><p>เปิดแอป แล้วใส่ลิงก์ /exec กับรหัส</p><a class="b" href="./">เปิดแอป</a>
+</main><script>document.getElementById("c").onclick=async e=>{const t=document.getElementById("t");try{await navigator.clipboard.writeText(t.value)}catch(_){t.select();document.execCommand("copy")}e.target.textContent="คัดลอกแล้ว ✓"}</script></body></html>
