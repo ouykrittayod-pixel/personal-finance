@@ -61,7 +61,7 @@ async function accept(packet,data,base,connection=conn,K=key){
  const auth=connection?await seal(connection,K,packet.salt):null
  const next={stamp:id(),packet,auth,base}
  await disk(next,stored?.stamp||null)
- if(connection!==conn){sourceBook=null;comparison=null;sourceDocs=null;billPeriod="";lastSync=""}
+ if(connection!==conn){calendarMode=false;billFilter="all";sourceBook=null;comparison=null;sourceDocs=null;billPeriod="";lastSync=""}
  stored=next;d=data;conn=connection;key=K
  if(conn&&sourceDocs)readSource(sourceDocs)
 }
@@ -225,10 +225,45 @@ const columns=(l,r)=>'<div class="columns"><div class="stack">'+l+'</div><div cl
 let syncIssue=false,comparison
 const status=()=>!conn?'เก็บในเครื่อง':dirty()?'รอซิงก์':syncIssue?'ตรวจซิงก์อีกครั้ง':navigator.onLine?(lastSync?'ซิงก์แล้ว '+lastSync:'รอตรวจชีต'):'ออฟไลน์'
 let billPeriod='',sourceDocs,lastSync=''
+let calendarMode=false,billFilter='all',activeCycle=''
+function docRef(name){
+ return [/SAM/i,/KTC.*PROUD/i,/Pay\s*Next/i,/KBank.*Platinum/i,/SEasyCash/i,/SPayLater/i,/UMAY/i].map((r,i)=>r.test(name)?['sam','ktc','paynext','kbank','seasy','shopee','easybuy'][i]:'').find(Boolean)
+}
+function cycleBook(cycle){
+ const base=cycle===sourceBook.current?sourceBook:portfolioAt(overlayBills(sourceDocs,d),today(),cycle)
+ const snap=d.snapshots?.at(-1)
+ const bills=base.bills.map((b,index)=>{
+  const x={...b,index,origin:cycle}
+  const hits=b.ref?snap?.bills?.filter(([i,date])=>date>=base.start&&date<base.next&&docRef(snap.debts[i]?.[0])===b.ref)||[]:[]
+  if(hits.length===1&&base.bills.filter(v=>v.ref===b.ref).length===1){
+   const [,due,n]=hits[0]
+   x.due=due;x.document=n
+   if(!x.paid&&Number.isSafeInteger(n)){
+    x.gross=n;x.cash=x.card?0:Math.round(n*(x.split??1));x.estimated=false
+   }
+  }
+  const edit=d.billDates?.[cycle+'|'+x.id]
+  if(edit)x.due=edit
+  return x
+ })
+ return {...base,bills}
+}
 function billBook(){
  if(!conn||!sourceBook)return null
- return !billPeriod||billPeriod===sourceBook.current?sourceBook:portfolioAt(overlayBills(sourceDocs,d),today(),billPeriod)
+ if(!calendarMode)return cycleBook(billPeriod||sourceBook.current)
+ const month=billPeriod||ym(),start=month+'-01',next=shift(month,1)+'-01'
+ const bills=[shift(month,-1),month].filter(c=>c>=sourceBook.minimum).flatMap(c=>cycleBook(c).bills.filter(x=>{
+  const date=x.due||x.date
+  return date?date>=start&&date<next:c===month
+ }))
+ return {...sourceBook,bills,start,next,cycle:month,calendar:true}
 }
+function soonBills(){
+ const end=new Date(Date.parse(today())+7*86400000).toISOString().slice(0,10)
+ const list=[sourceBook.current,shift(sourceBook.current,1)].flatMap(c=>cycleBook(c).bills).filter(x=>!x.paid&&x.due>=today()&&x.due<end).sort((a,b)=>a.due.localeCompare(b.due))
+ return list.length?card('ครบกำหนดใน 7 วัน',list.map(x=>row(x.title,hidden?'••••':(x.card?x.gross:x.cash)==null?'รอยอด':fmt(x.card?x.gross:x.cash),thai(x.due)+(x.card?' · ผ่านบัตร':'')+(x.estimated?' · ประมาณ':''),'openbill:'+x.origin+':'+x.index)).join('')):''
+}
+
 function billSummary(book,compact=false){
  const paid=book.bills.filter(x=>x.paid),pending=book.bills.filter(x=>!x.paid)
  const left=sum(pending,x=>x.cash||0),done=sum(paid,x=>x.cash||0)
@@ -238,7 +273,7 @@ function billSummary(book,compact=false){
  '<div class="between billcount"><strong>จ่ายแล้ว '+paid.length+' / '+book.bills.length+'</strong><small>เหลือ '+pending.length+' รายการ</small></div><progress aria-label="บิลที่จ่ายแล้ว" value="'+paid.length+'" max="'+(book.bills.length||1)+'"></progress>'+
  row('ยังต้องกันเงินสด',show(left),pending.some(x=>x.cash==null)?'ยังมียอดไม่ทราบ · รวมเฉพาะที่ทราบ':'รวมยอดประมาณ · แยกบิลผ่านบัตร')+
  (compact?'':row('ยอดเงินสดทั้งรอบ',show(done+left),'จ่ายแล้ว '+show(done))+row('ผ่านบัตร',show(sum(cards,x=>x.gross||0)),'รวมทั้งรอบ · ไม่หักเงินสดที่นี่')+
- (book.cycle===book.current?row('เงินวันนี้หลังกันบิล',show(position(d).cash-left),'เฉพาะบิลรอบนี้ ไม่รวมงบอื่น'):'')+
+ (!book.calendar&&book.cycle===book.current?row('เงินวันนี้หลังกันบิล',show(position(d).cash-left),'เฉพาะบิลรอบนี้ ไม่รวมงบอื่น'):'')+
  '<small>รายการที่ติ๊กที่นี่ซิงก์ผ่านสมุดเข้ารหัส ไม่เปลี่ยนเช็กลิสต์ในแอปเก่า</small>'),compact?btn('เปิดบิล','bills','soft','next'):'')
 }
 function bills(){
@@ -247,21 +282,26 @@ function bills(){
  const book=billBook()
  if(!book)return columns(incoming+card('เช็กลิสต์จ่ายบิล','<p>เชื่อมและซิงก์ชีตเพื่อโหลดรายการเดิม</p>'+btn(conn?'โหลดบิล':'เชื่อมชีต',conn?'sync':'cloud','solid full')),'')
  const controls='<div class="between">'+btn('ก่อนหน้า','billprev','soft','prev')+btn('รอบปัจจุบัน','billnow','link')+btn('ถัดไป','billnext','soft','next')+'</div>'
- const group=(title,filter)=>{
-  const rows=book.bills.map((x,i)=>{
-   if(!filter(x))return ''
-   const label=[x.cat,x.card?'ผ่านบัตร':x.split!=null?'ส่วนของฉัน '+Math.round(x.split*100)+'%':'',x.paid?(x.date?thai(x.date):'จ่ายแล้ว'):x.due?'ครบ '+thai(x.due):'',x.estimated?'ประมาณ':''].filter(Boolean).join(' · ')
+ const tabs=(items)=>'<div style="display:flex;flex-wrap:wrap;gap:6px">'+items.map(([label,act,on])=>btn(label,act,on?'solid':'soft')).join('')+'</div>'
+ const modes=tabs([['รอบเงินเดือน','mode:salary',!calendarMode],['เดือนปฏิทิน','mode:calendar',calendarMode]])
+ const filters=tabs([['ทั้งหมด','all'],['รอจ่าย','wait'],['เกินกำหนด','late'],['ผ่านบัตร','card'],['จ่ายแล้ว','paid']].map(([label,v])=>[label,'billfilter:'+v,billFilter===v]))
+ const late=x=>!x.paid&&x.due&&x.due<today()
+ const list=book.bills.filter(x=>({all:true,wait:!x.paid,late:late(x),card:x.card,paid:x.paid})[billFilter]).sort((a,b)=>String(a.due||'z').localeCompare(b.due||'z'))
+ const group=(title,test)=>{
+  const rows=list.filter(test).map(x=>{
+   const label=[x.due?(late(x)?'เกินกำหนด ':'ครบ ')+thai(x.due):'ยังไม่มีวันครบกำหนด',x.card?'ผ่านบัตร':'',x.paid?'จ่ายแล้ว '+(x.date?thai(x.date):''):x.document!=null?'ตามเอกสาร':x.estimated?'ประมาณ':'ตามชีต',calendarMode?'รอบ '+thai(x.origin,true):''].filter(Boolean).join(' · ')
    const n=x.card?x.gross:x.cash
-   return row(x.title,n==null?'ระบุยอด':fmt(n),label,'bill:'+i,'<i class="billbox '+(x.paid?'checked':'')+'">'+(x.paid?'✓':'')+'</i>')
+   return row(x.title,hidden?'••••':n==null?'ระบุยอด':fmt(n),label,'openbill:'+x.origin+':'+x.index,'<i class="billbox '+(x.paid?'checked':'')+'">'+(x.paid?'✓':'')+'</i>')
   }).join('')
   return rows?card(title,rows):''
  }
- return columns(incoming+controls+billSummary(book)+btn('แผนเงินเดือน','budget','soft full')+
- (syncIssue?btn('ซิงก์ไม่สำเร็จ · ตรวจสถานะ','cloud','warn full'):''),
- group('รอจ่าย',x=>!x.paid&&!x.card)+group('รอตรวจยอดบัตร',x=>!x.paid&&x.card)+group('จ่ายแล้ว',x=>x.paid))
+ return columns(modes+controls+(calendarMode?'<p>อิงวันครบกำหนด หากไม่มี ใช้วันจ่ายหรือเดือนเริ่มรอบ</p>':'')+billSummary(book)+filters+
+ group('รอจ่าย',x=>!x.paid&&!x.card&&x.due)+group('รอตรวจวันจ่าย',x=>!x.paid&&!x.card&&!x.due)+group('รอตรวจยอดบัตร',x=>!x.paid&&x.card)+group('จ่ายแล้ว',x=>x.paid)+(!list.length?'<p>ไม่มีรายการตามตัวกรอง</p>':''),
+ btn('แผนเงินเดือน','budget','soft full')+(syncIssue?btn('ซิงก์ไม่สำเร็จ · ตรวจสถานะ','cloud','warn full'):'')+incoming)
 }
-function billDialog(i){
- const book=billBook(),b=book.bills[i]
+function billDialog(i,cycle=billPeriod||sourceBook.current){
+ activeCycle=cycle
+ const book=cycleBook(cycle),b=book.bills[i]
  const mark=d.checks?.find(x=>x.bill===b.id&&x.cycle===book.cycle)
  if(b.paid){
   const t=mark&&d.tx.find(x=>x.id===mark.tx)
@@ -270,12 +310,14 @@ function billDialog(i){
    (conflict?'<p class="risk">พบการติ๊กทั้งสองระบบ แสดงยอดเดิมจากชีต ตรวจรายการในสมุดก่อนยกเลิก</p>':'')+
    (mark?(t?row(accountName(t.from),fmt(t.n),mark.created?'สร้างจากบิล':'ใช้รายการเดิม'):'<p>ติ๊กสถานะเท่านั้น</p>')+btn('ยกเลิกการติ๊ก','unbill:'+i,'soft full'):'<p>จ่ายแล้วในแอปเดิม ไม่หักเงินซ้ำ</p>'))
  }
+ const schedule=btn(b.due?'แก้วันครบกำหนด · '+thai(b.due):'เพิ่มวันครบกำหนด','billdate:'+i,'soft full')
+ if(book.start>today())return modal(b.title,row('ยอดตามแผน',b.gross==null?'รอยอด':fmt(b.gross),'เริ่มบันทึกได้ '+thai(book.start))+schedule)
  const options=b.card?[]:d.accounts.map(a=>[a.id,a.title+' · '+fmt(balance(d,a.id))])
  if(!b.ref&&!b.card)for(const t of d.tx.filter(t=>!t.history&&t.kind==='out'&&t.date>=book.start&&t.date<book.next&&!d.checks?.some(x=>x.tx===t.id)))options.push(['reuse:'+t.id,'ใช้รายการเดิม · '+thai(t.date)+' '+t.title+' '+fmt(t.n)])
  if(b.card||!b.ref)options.push(['tracked','ติ๊กอย่างเดียว · ไม่หักเงิน'])
  if(!options.length)return editAccount()
  const dt=today()<book.next?today():new Date(Date.parse(book.next)-86400000).toISOString().slice(0,10)
- modal(b.title,'<small>'+esc(b.cat||'บิล')+' · '+thai(book.start)+'</small>'+
+ modal(b.title,schedule+fileField+'<small>'+esc(b.cat||'บิล')+' · '+thai(book.start)+'</small>'+
  (b.card?'<p>ตัดผ่านบัตร บันทึกสถานะเท่านั้นเพื่อไม่หักเงินสดซ้ำ</p>':'<p>เลือกบัญชีเพื่อหักเงินจริงในสมุด หรือใช้รายการเดิมที่ตรงกันถ้ามี</p>')+
  (b.split!=null?row('เต็มบิล',b.gross==null?'ไม่ระบุ':fmt(b.gross),'ใส่เฉพาะยอดที่คุณจ่ายจริง'):'')+
  money('amount','จ่ายจริง (บาท)',(b.card?b.gross:b.cash)==null?'':(b.card?b.gross:b.cash)/100,0)+
@@ -283,7 +325,12 @@ function billDialog(i){
  input('date','วันที่จ่าย','date',dt,'required min="'+book.start+'" max="'+dt+'"'),async f=>{
   check(!syncIssue,'ตรวจการซิงก์ก่อนบันทึกบิล')
   if(!f.acct.startsWith('reuse:')&&f.acct!=='tracked'&&d.tx.some(x=>x.from===f.acct&&x.date===f.date&&x.n===cents(f.amount)))check(confirm('มีรายการยอดเดียวกันในวันนี้ ตรวจแล้วว่าเป็นคนละรายการหรือไม่?'),'ยกเลิกแล้ว')
-  await change(copy=>markBill(copy,book,b,f,id()))
+  const proof=await attachment(f.proof)
+  await change(copy=>{
+   markBill(copy,book,b,f,id())
+   const mark=copy.checks.at(-1)
+   if(proof)mark.file=proof
+  })
  },'ยืนยันว่าจ่ายแล้ว')
  const chooser=pop.querySelector('[name=acct]')
  chooser.onchange=()=>{
@@ -294,7 +341,8 @@ function billDialog(i){
  }
 }
 function undoEntry(i){
- const book=billBook(),b=book.bills[i]
+ const cycle=activeCycle
+ const book=cycleBook(cycle),b=book.bills[i]
  if(confirm('ยกเลิกการติ๊กและคืนยอดเฉพาะรายการที่สร้างจากบิลนี้? รายการที่นำมาจับคู่จะยังอยู่'))return run(async()=>{
   await change(copy=>undoBill(copy,book.cycle,b.id));pop.close();render()
  })
@@ -586,7 +634,7 @@ function home(){
  const feed=card('รายการล่าสุด',records(monthList().slice(0,5)),btn('ดูทั้งหมด','list','link','next'))
  const first=forecast(d)[0]
  const shortcut=conn&&!sourceBook?btn('ตรวจสัญญาหนี้จากแอปเดิม','audit','soft full','list'):''
- return columns(hero()+actions()+inboxButton()+assistantCard()+(sourceBook&&conn?billSummary(sourceBook,true):btn("เช็กลิสต์จ่ายบิล","bills","soft full","bills"))+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
+ return columns(hero()+actions()+inboxButton()+assistantCard()+(sourceBook&&conn?soonBills()+billSummary(cycleBook(sourceBook.current),true):btn("เช็กลิสต์จ่ายบิล","bills","soft full","bills"))+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
 }
 function list(){
  const tabs=[['all','ทั้งหมด'],...Object.entries(kinds).slice(0,4)]
@@ -960,11 +1008,24 @@ function route(act){
  case 'snowball':case 'avalanche':highestFirst=k==='avalanche';break
  case 'past':case 'future':return analyticDetail(+i,k==='future')
  case 'jumpmonth':m=i;filter='all';return route('list')
+ case 'mode':calendarMode=i==='calendar';billPeriod='';billFilter='all';break
+ case 'billfilter':billFilter=i;break
+ case 'openbill':return billDialog(+act.split(':')[2],i)
+ case 'billdate':{
+  const book=cycleBook(activeCycle),b=book.bills[+i]
+  const last=new Date(Date.parse(book.next)-86400000).toISOString().slice(0,10)
+  return modal(b.title,input('due','วันครบกำหนด · ล้างเพื่อใช้ค่าเดิม','date',b.due||'','min="'+book.start+'" max="'+last+'"'),async f=>change(copy=>{
+   copy.billDates||={}
+   const key=book.cycle+'|'+b.id
+   if(f.due)copy.billDates[key]=f.due
+   else delete copy.billDates[key]
+  }))
+ }
  case 'bill':return billDialog(+i)
  case 'unbill':return undoEntry(+i)
  case 'billprev':case 'billnext':case 'billnow':{
-  const b=billBook(),next=k==='billnow'?b.current:shift(b.cycle,k==='billprev'?-1:1)
-  if(next>b.current||next<b.minimum)return toast('อยู่นอกช่วงรอบที่เปิดแล้ว')
+  const b=billBook(),next=k==='billnow'?(calendarMode?ym():b.current):shift(b.cycle,k==='billprev'?-1:1)
+  if(next>shift(b.current,calendarMode?2:1)||next<b.minimum)return toast('อยู่นอกช่วงรอบที่เปิดแล้ว')
   billPeriod=next;break
  }
  case 'close':pop.close();return
@@ -1008,7 +1069,7 @@ function route(act){
  case 'detail':return detail(l)
  case 'txn':{
   const mark=d.checks?.find(x=>x.tx===t.id)
-  if(mark&&sourceBook){billPeriod=mark.cycle;const idx=billBook().bills.findIndex(x=>x.id===mark.bill);if(idx>=0)return billDialog(idx)}
+  if(mark&&sourceBook){calendarMode=false;billPeriod=mark.cycle;const idx=billBook().bills.findIndex(x=>x.id===mark.bill);if(idx>=0)return billDialog(idx)}
   return editTransaction(t)
  }
  case 'file':return download(new Blob([un64(t.file.data)],{type:t.file.type}),t.file.name)
@@ -1021,7 +1082,7 @@ function route(act){
  case 'cat':return modal(cats[i],records(monthList().filter(x=>x.kind==='out'&&category(x)===cats[i])))
  case 'point':return point(+i)
  case 'markproof':{
-  const file=d.checks.find(x=>x.cycle===billBook().cycle&&x.bill===i).file
+  const file=d.checks.find(x=>x.cycle===activeCycle&&x.bill===i).file
   return download(new Blob([un64(file.data)],{type:file.type}),file.name)
  }
  case 'inbox':return inbox()
