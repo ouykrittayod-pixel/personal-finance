@@ -144,8 +144,35 @@ function restore(){
 }
 function gate(create=false){
  const title=stored?'ปลดล็อกสมุดบัญชี':create?'สร้างสมุดใหม่':'เปิดสมุดของคุณ'
- const body=stored||create?form(pass(create),create?'สร้างสมุดเข้ารหัส':'ปลดล็อก')+(create?'<small>อย่างน้อย 10 ตัวอักษร หากลืมจะกู้คืนไม่ได้</small>'+btn('ย้อนกลับ','gate','link'):''):btn('เชื่อมสมุดเดิมจากชีต','connect','solid full','cloud')+btn('เริ่มสมุดว่าง','create','soft full','plus')
+ const body=stored||create?form(pass(create)+(stored?'<button type="button" class="soft full" id="keyboardMode"></button>':''),create?'สร้างสมุดเข้ารหัส':'ปลดล็อก')+(create?'<small>อย่างน้อย 10 ตัวอักษร หากลืมจะกู้คืนไม่ได้</small>'+btn('ย้อนกลับ','gate','link'):''):btn('เชื่อมสมุดเดิมจากชีต','connect','solid full','cloud')+btn('เริ่มสมุดว่าง','create','soft full','plus')
  main.innerHTML=`<section class="welcome"><div class="poster">${landscape()}<img src="wallet.png" alt=""><h1>เงินของฉัน</h1><p>รายรับ รายจ่าย และแผนปลดหนี้<br>ในสมุดบัญชีส่วนตัวของคุณ</p></div><div class="entry">${entryView()==='cloud'?'<p class="entry-hint">ซิงก์ · ตรวจข้อมูลเดิมและสัญญาหนี้</p>':''}<h2>${title}</h2><p>${stored?'ข้อมูลถูกเข้ารหัสในเบราว์เซอร์นี้':create?'ใช้เฉพาะเมื่อยังไม่มีสมุด':'เคยใช้บนเครื่องอื่นหรือ ChatGPT Sites เลือกเชื่อมสมุดเดิมเพื่อดึงข้อมูลจากชีต'}</p>${body}${btn('เปิดไฟล์สำรอง','restore','link','save')}<hr>${legacy}</div></section>`
+ if(stored){
+  const field=main.querySelector('[name=pass]'),toggle=main.querySelector('#keyboardMode')
+  let numeric=true
+  try{numeric=localStorage.getItem('moneyUnlockKeyboard')!=='text'}catch{}
+  function applyMode(){
+   field.inputMode=numeric?'numeric':'text'
+   if(numeric)field.pattern='[0-9]*'
+   else field.removeAttribute('pattern')
+   field.placeholder=numeric?'รหัสเดิมที่เป็นตัวเลข 0–9':'รหัสผ่านเดิม'
+   toggle.textContent=numeric?'ใช้รหัสที่มีตัวอักษร':'ใช้แป้นตัวเลข'
+  }
+  applyMode()
+  toggle.onclick=()=>{
+   field.blur()
+   numeric=!numeric
+   field.value=''
+   field.type='password'
+   applyMode()
+   field.focus()
+  }
+  field.oninput=()=>{
+   if(numeric&&/[^0-9]/.test(field.value)){
+    field.value=''
+    main.querySelector('.error').textContent='กรอกเฉพาะ 0–9 หรือเลือกใช้รหัสที่มีตัวอักษร'
+   }else main.querySelector('.error').textContent=''
+  }
+ }
  if($('main form'))$('main form').onsubmit=e=>{
   e.preventDefault()
   const f=Object.fromEntries(new FormData(e.target))
@@ -153,6 +180,7 @@ function gate(create=false){
    if(stored){
     const K=await derive(f.pass,stored.packet.salt),data=validate(await decrypt(stored.packet,K))
     conn=stored.auth?await decrypt(stored.auth,K):null;d=data;key=K
+    try{localStorage.setItem('moneyUnlockKeyboard',e.target.elements.pass.inputMode)}catch{}
    }else{
     check(f.pass===f.again&&!f.pass.includes('#connect='),'ตรวจรหัสทั้งสองช่องอีกครั้ง')
     const s=salt(),K=await derive(f.pass,s),data=fresh()

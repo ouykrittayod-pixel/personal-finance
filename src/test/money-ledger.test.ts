@@ -17,7 +17,7 @@ it.skipIf(!existsSync(chrome))('fits all finance views on phones and desktop',()
   const file=(name:string)=>readFileSync('public/money/'+name,'utf8')
   const code=['ledger.js','reports.js','money.js'].map(file).join('\n').replace(/^import .*$/gm,'').replaceAll('export ','').split('boot().catch')[0]
   const checks=[
-   "try{gate(); d=fresh(); stored={packet:{_w:'12345678-local'}};",
+   "try{gate(); d=fresh(); stored={packet:{_w:'12345678-local'}};gate();{const p=main.querySelector('[name=pass]');p.value='0123456789';if(p.inputMode!=='numeric'||!p.checkValidity())throw Error('numeric');p.value='abc1234567';p.dispatchEvent(new Event('input'));if(p.value)throw Error('digits');main.querySelector('#keyboardMode').click();p.value='abc1234567';if(p.inputMode!=='text'||!p.checkValidity())throw Error('text')}",
    "d.accounts.push({id:'a',title:'KBank บัญชีเงินเดือนและค่าใช้จ่ายประจำ',open:54139});",
    "d.tx.push({id:'x',title:'Sample',kind:'out',n:2000,date:today(),from:'a'});",
    "for(view of Object.keys(nav)){render();if(document.body.scrollWidth>innerWidth+1||!main.querySelector('.columns'))throw Error(view)}",
