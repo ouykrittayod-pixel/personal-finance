@@ -77,6 +77,7 @@ async function sync(){
  if(dirty()){
   await transmit(conn,stored.packet,stored.base)
   await accept(stored.packet,d,stored.packet._w)
+  if(!sourceBook){const copy=await read(conn);if(copy.packet?._w===stored.base)readSource(copy.docs)}
  }else{
   const {packet,docs}=await read(conn)
   check(packet,'ไม่พบสมุดบนชีต ข้อมูลในเครื่องยังอยู่')

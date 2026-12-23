@@ -326,7 +326,7 @@ function engSam(d, pays) {
   const proj = []; let b = bal, pv = prev;
   for (let j = k; j < d.schedule.length && b > 0.004; j++) {
 
-    const due = d.schedule[j]; let pdt = due; try { const pd = payday(ymOf(due)).date; if (pd <= due) pdt = pd; } catch (_) {}
+    const due = d.schedule[j]; let pdt = due; try { const pd = payday(ymOf(due)).date; if (pd <= due) pdt = pd; } catch { pdt = due; }
     const days = diffDays(pv, pdt); const int = r2(b * d.rate * days / (d.dayBasis || yearDays(D(due).getUTCFullYear())));
     const amt = Math.min(d.payment, r2(b + int)); const pr = r2(amt - int); b = r2(b - pr);
 
@@ -378,7 +378,7 @@ function engEasy(d, pays, until) {
 }
 
 function cycleOfDate(dt) { let ym = ymOf(dt); if (payday(ym).date > dt) ym = ymAdd(ym, -1); return ym; }
-function planBase(d, p) { return p.startDue ? ymOf(p.startDue) : ymOf(d.firstDue); }
+
 function planItems(d) {
   const out = []; const m0 = ymOf(d.firstDue), day = d.firstDue.slice(8);
   (d.plans || []).forEach((p, pi) => { if(!Number.isInteger(p.noAt)||!Number.isInteger(p.months)||p.months>1200)throw Error("periods"); for (let k = p.noAt; k <= p.months; k++) { const ym = ymAdd(p.startDue ? ymOf(p.startDue) : m0, k - p.noAt); out.push({ plan: pi, no: k, due: `${ym}-${day}`, amount: k === p.months ? p.final : p.per }); } });
@@ -463,7 +463,7 @@ function engDebt0(d, beforeYm) {
    return {ref,title,model:d.model,n:cents(balance),pay:balance===0?0:cents(amount),due,estimated,remark,
     interest:cents(e.monthlyInt),periods:e.periods??e.months??e.proj?.length,progress,rate:(d.rate||0)-(d.rebate||0)+(d.feeRate||0),
     arrears:cents(sum(Object.values(d.arrears||{}),v=>Number.isFinite(v)?v:0)),asOf:d.asOf}
-  }catch(err){return {ref,title,n:null,remark:'ข้อมูลสัญญาไม่ครบ'}}
+  }catch{return {ref,title,n:null,remark:'ข้อมูลสัญญาไม่ครบ'}}
  })
  return {rows,payday:payday(ymAdd(cur,1)).date}
 }
