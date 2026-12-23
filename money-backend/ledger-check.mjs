@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id } from '../public/money/ledger.js'
+import { fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
 const d=fresh()
 d.accounts=[{id:'a',title:'bank',open:100000},{id:'b',open:0,title:'card',type:'บัตรเครดิต'}]
-d.tx=[{id:'1',kind:'move',date:'2024-01-01',n:30000,from:'a',to:'b'}]
+d.tx=[{id:'1',title:'transfer',kind:'move',date:'2024-01-01',n:30000,from:'a',to:'b'}]
 assert.equal(position(d).cash,100000)
-d.rules=[{enabled:true,id:'rec',next:'2024-01-31',day:31,kind:'in',to:'b',n:1000}]
+d.rules=[{enabled:true,title:'monthly',id:'rec',next:'2024-01-31',day:31,kind:'in',to:'b',n:1000}]
 assert.equal(repeat(d,'2024-03-31'),3)
 assert.equal(repeat(d,'2024-03-31'),0)
 assert.equal(d.tx[2].date,'2024-02-29')
-const l={id:'home',n:3650000,rate:10,start:'2024-01-01',steps:[{date:'2024-01-11',rate:5}],payment:20000,day:21}
+const l={id:'home',title:'Home',n:3650000,rate:10,start:'2024-01-01',steps:[{date:'2024-01-11',rate:5}],payment:20000,day:21}
 d.debts.push(l)
 d.tx.push({id:'2',title:'payment',kind:'pay',loan:l.id,from:'a',n:20000,date:'2024-01-21'})
 assert.equal(accrue(d,l,'2024-01-21').n,3645000)
@@ -41,4 +41,55 @@ await assert.rejects(transmit({},packet,null))
 assert.deepEqual((await read({})).packet,next)
 delete docs['fin/privateLedgerV1_1']
 await assert.rejects(read({}))
+
+
+const archived=fresh()
+archived.accounts.push({id:'a',title:'Cash',open:12000})
+archived.tx.push({id:'x',history:true,title:'Lunch',date:'2024-01-03',kind:'out',n:3000})
+const old={'fin/accounts':{data:{items:[{name:'cash',amount:120}]}},'fin/debts':{data:{items:[{id:'old',name:'Home',model:'monthly_interest'}]}},'cycles/2024-01':{data:{spend:[{date:'2024-01-03',note:'Lunch',amount:30},{date:'2024-01-03',note:'Lunch',amount:30},{date:'2024-02-31',amount:40}]}}}
+const previous=JSON.stringify(archived)
+const report=reconcile(archived,old)
+assert.equal(report.balances[0].match.open,report.balances[0].open)
+assert.deepEqual([report.matched,report.missing,report.skipped],[1,1,1])
+assert.equal(report.contracts[0].linked,undefined)
+assert.equal(JSON.stringify(archived),previous)
+assert.equal(position(archived).cash,12000)
+archived.debts.push({...l,title:'Loan',sourceDebt:'old'})
+assert.equal(reconcile(archived,old).contracts[0].linked.title,'Loan')
+assert.throws(()=>validate({...d,debts:[]}))
+assert.throws(()=>validate({...d,tx:[...d.tx,d.tx[0]]}))
+assert.throws(()=>validate({...d,tx:[{...d.tx[0],date:'2024-02-31'}]}))
+assert.throws(()=>validate({...d,debts:[{...l,rate:-10}]}))
+// Devices with independent keys derived from the same passphrase, re-opening after a lost write response.
+for(const k of Object.keys(docs))delete docs[k]
+const pass=id(),salt2=salt(),keyA=await derive(pass,salt2),a=await seal(archived,keyA,salt2)
+await transmit({},a,null)
+const keyB=await derive(pass,(await read({})).packet.salt)
+const copy=validate(await decrypt((await read({})).packet,keyB))
+copy.accounts[0].open+=100
+const b=await seal(copy,keyB,salt2)
+await transmit({},b,a._w)
+await transmit({},b,a._w)
+const restored=validate(await decrypt((await read({})).packet,keyA))
+assert.equal(restored.accounts[0].open,12100)
+await assert.rejects(transmit({},await seal(archived,keyA,salt2),a._w))
+assert.equal((await read({})).packet._w,b._w)
+
+const scope='https://example.org/personal-finance/money/'
+const listeners={},assets=new Set(),cache={addAll:requests=>requests.forEach(req=>assets.add(req.url)),match:r=>assets.has(r.url)?{ok:true}:null}
+globalThis.self={registration:{scope},addEventListener:(k,cb)=>listeners[k]=cb,skipWaiting:()=>{}}
+globalThis.caches={open:()=>cache}
+globalThis.fetch=async()=>{throw Error('offline')}
+await import('../public/money/sw.js')
+let pending
+listeners.install({waitUntil:p=>pending=p})
+await pending
+for(const path of ['','legacy.html','money.js','ledger.js','money.css','wallet.png']){
+ let response
+ listeners.fetch({request:new Request(scope+path),respondWith:p=>response=p})
+ assert.equal((await response).ok,true)
+}
+for(const url of ['https://script.google.com/macros/s/example/exec',scope+'?secret=example']){
+ listeners.fetch({request:new Request(url),respondWith:()=>assert.fail('unexpected cache intercept')})
+}
 console.log('LEDGER_OK')
