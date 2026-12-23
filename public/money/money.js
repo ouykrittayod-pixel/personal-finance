@@ -25,7 +25,8 @@ const pass=(create=false)=>input('pass','รหัสผ่านสมุดบ
 const fileField=input('proof','หลักฐาน · JPG, PNG, WebP หรือ PDF สูงสุด 2 MB','file','','accept="image/png,image/jpeg,image/webp,application/pdf"')
 const cents=v=>Math.round(+v*100)
 const legacy='<a class="link" href="legacy.html">เปิดแอปเดิมเพื่อคัดลอกลิงก์เชื่อมเครื่อง ↗</a>'
-let d=null,stored,key,conn=null,view='home',m=ym(),filter='all',busy=false,hidden=false,noticeTimer,alarm,lastUse=Date.now(),installEvent,offline=false
+const entryView=()=>new URLSearchParams(location.search).get('view')==='sync'?'cloud':'home'
+let d=null,stored,key,conn=null,view=entryView(),m=ym(),filter='all',busy=false,hidden=false,noticeTimer,alarm,lastUse=Date.now(),installEvent,offline=false
 let pref={}
 try{pref=JSON.parse(localStorage.getItem('money45')||'{}')||{}}catch{}
 const hue=[164,198,266,339,18,230],scheme=matchMedia('(prefers-color-scheme: dark)')
@@ -124,7 +125,7 @@ function connect(pull=false){
    const p=f.old?await seal(draft,K,stored.packet.salt):stored.packet
    await accept(p,draft,null,c,K)
   }
-  view='home';resetTimer();setTimeout(refresh,150)
+  view=entryView();resetTimer();setTimeout(refresh,150)
  },'ตรวจและเชื่อมสมุด')
 }
 function restore(){
@@ -132,13 +133,13 @@ function restore(){
   check(f.backup.size<17000000)
   const p=JSON.parse(await f.backup.text()),K=await derive(f.pass,p.salt),data=validate(await decrypt(p,K))
   check(!stored||confirm('แทนที่ข้อมูลเครื่องนี้ด้วย '+data.tx.length+' รายการ?'),'ยกเลิกแล้ว')
-  await accept(p,data,null,null,K);view='home';resetTimer()
+  await accept(p,data,null,null,K);view=entryView();resetTimer()
  },'เปิดไฟล์')
 }
 function gate(create=false){
- const title=stored?'ยินดีต้อนรับกลับ':create?'สร้างสมุดใหม่':'เปิดสมุดของคุณ'
+ const title=stored?'ปลดล็อกสมุดบัญชี':create?'สร้างสมุดใหม่':'เปิดสมุดของคุณ'
  const body=stored||create?form(pass(create),create?'สร้างสมุดเข้ารหัส':'ปลดล็อก')+(create?'<small>อย่างน้อย 10 ตัวอักษร หากลืมจะกู้คืนไม่ได้</small>'+btn('ย้อนกลับ','gate','link'):''):btn('เชื่อมสมุดเดิมจากชีต','connect','solid full','cloud')+btn('เริ่มสมุดว่าง','create','soft full','plus')
- main.innerHTML=`<section class="welcome"><div class="poster"><div class="orbit"></div><img src="wallet.png" alt=""><h1>เงินของฉัน</h1><p>รายรับ รายจ่าย และแผนปลดหนี้<br>ในสมุดบัญชีส่วนตัวของคุณ</p></div><div class="entry"><h2>${title}</h2><p>${stored?'ข้อมูลถูกเข้ารหัสในเบราว์เซอร์นี้':create?'ใช้เฉพาะเมื่อยังไม่มีสมุด':'เคยใช้บนเครื่องอื่นหรือ ChatGPT Sites เลือกเชื่อมสมุดเดิมเพื่อดึงข้อมูลจากชีต'}</p>${body}${btn('เปิดไฟล์สำรอง','restore','link','save')}<hr>${legacy}</div></section>`
+ main.innerHTML=`<section class="welcome"><div class="poster">${landscape()}<img src="wallet.png" alt=""><h1>เงินของฉัน</h1><p>รายรับ รายจ่าย และแผนปลดหนี้<br>ในสมุดบัญชีส่วนตัวของคุณ</p></div><div class="entry">${entryView()==='cloud'?'<p class="entry-hint">ซิงก์ · ตรวจข้อมูลเดิมและสัญญาหนี้</p>':''}<h2>${title}</h2><p>${stored?'ข้อมูลถูกเข้ารหัสในเบราว์เซอร์นี้':create?'ใช้เฉพาะเมื่อยังไม่มีสมุด':'เคยใช้บนเครื่องอื่นหรือ ChatGPT Sites เลือกเชื่อมสมุดเดิมเพื่อดึงข้อมูลจากชีต'}</p>${body}${btn('เปิดไฟล์สำรอง','restore','link','save')}<hr>${legacy}</div></section>`
  if($('main form'))$('main form').onsubmit=e=>{
   e.preventDefault()
   const f=Object.fromEntries(new FormData(e.target))
@@ -191,12 +192,13 @@ const status=()=>!conn?'เก็บในเครื่อง':dirty()?'รอ
 function hero(){
  const first=forecast(d)[0],cash=position(d).cash,held=first.spent+first.paid,free=cash-held
  const show=n=>hidden?'••••':fmt(n)
- return `<section class="hero"><div class="orbit"></div><div class="between"><span>ใช้ได้หลังกันภาระเดือนนี้</span>${btn(hidden?'แสดงยอด':'ซ่อนยอด','hide','icon','eye')}</div><div class="big">${show(free)}</div><button class="why" data-act="why">คิดจากรายการที่บันทึกไว้ ${icon('next')}</button><div class="split"><div><small>ยอดรวมวันนี้</small>${show(cash)}</div><div><small>กันไว้จ่าย</small>${show(held)}</div></div></section>`
+ return `<section class="hero">${landscape()}<div class="between"><span>ใช้ได้หลังกันภาระเดือนนี้</span>${btn(hidden?'แสดงยอด':'ซ่อนยอด','hide','icon','eye')}</div><div class="big">${show(free)}</div><button class="why" data-act="why">คิดจากรายการที่บันทึกไว้ ${icon('next')}</button><div class="split"><div><small>ยอดรวมวันนี้</small>${show(cash)}</div><div><small>กันไว้จ่าย</small>${show(held)}</div></div></section>`
 }
 function home(){
  const feed=card('รายการล่าสุด',records(monthList().slice(0,5)),btn('ดูทั้งหมด','list','link','next'))
  const first=forecast(d)[0]
- return columns(hero()+actions()+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
+ const shortcut=conn&&d.debts.length===0?btn('ตรวจสัญญาหนี้จากแอปเดิม','audit','soft full','list'):''
+ return columns(hero()+actions()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
 }
 function list(){
  const tabs=[['all','ทั้งหมด'],...Object.entries(kinds).slice(0,4)]
@@ -213,7 +215,7 @@ function debts(){
   const x=accrue(d,l),pct=Math.floor(100*(l.n-x.n)/l.n)
   return `<button class="loan" data-act="detail:${l.id}"><span class="between"><strong>${esc(l.title)}</strong><b>${fmt(x.n+x.owed)}</b></span><progress max="100" value="${pct}"></progress><small>คืนเงินต้น ${pct}% · ${x.r}% ต่อปี · ทุกวันที่ ${l.day}</small></button>`
  }).join('')
- return columns((conn?btn('ตรวจสัญญาจากแอปเดิม','audit','soft full','list'):'')+card('ยอดหนี้วันนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
+ return columns(btn('ตรวจข้อมูลเดิมและสัญญาหนี้','audit','soft full','list')+card('ยอดหนี้วันนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
 }
 function detail(l){
  const x=accrue(d,l),pct=Math.round(100*(l.n-x.n)/l.n)
@@ -280,14 +282,25 @@ function reviewDebt(source){
  }):null,'ยืนยันการจับคู่')
 }
 function cloud(){
- return columns(card('Google Sheets','<p class="label">'+status()+'</p><small>รุ่นข้อมูลเครื่องนี้ '+esc(String(stored.packet._w||'ไม่พบรหัส').slice(0,8))+' · หลังซิงก์ ให้เทียบรหัสนี้ทั้งสองเครื่อง</small>'+(conn?btn('ซิงก์ตอนนี้','sync','solid full','cloud')+btn('ตรวจข้อมูลเดิมและสัญญาหนี้','audit','soft full','list')+btn('ตรวจเวอร์ชันบนชีต','pull','soft full')+btn('หยุดซิงก์เครื่องนี้','disconnect','link'):btn('เชื่อมสมุดจากชีต','connect','solid full','cloud'))+'<p>เมื่อออนไลน์ แอปซิงก์หลังบันทึกและเมื่อกลับเข้ามาใช้ หากสองเครื่องแก้ไขพร้อมกัน ให้สำรองก่อนรับจากชีต</p>'+legacy),card('สำรองข้อมูล',btn('ดาวน์โหลดไฟล์เข้ารหัส','backup','soft full','save')+btn('กู้คืนจากไฟล์','restore','link')+'<small>สูงสุด 16 MB รวมไฟล์แนบ ไม่รวมรหัสเชื่อมเครื่อง เก็บรหัสผ่านแยกจากไฟล์</small>')+card('ติดตั้งบนอุปกรณ์',btn('วิธีติดตั้งและออฟไลน์','install','link','plus')))
+ const version=String(stored.packet._w||'').slice(0,8)||'ไม่พบรหัส'
+ const linked=conn&&!dirty()&&!syncIssue&&navigator.onLine
+ const stateText=!conn?'สมุดในเครื่องนี้':!navigator.onLine?'ออฟไลน์':dirty()?'มีรายการรอส่ง':syncIssue?'ต้องตรวจการเชื่อมต่อ':'เชื่อมกับชีตแล้ว'
+ const banner=`<section class="sheet-status"><div class="sync-symbol">${icon('cloud')}</div><div class="grow"><small>Google Sheets</small><h2>${stateText}</h2></div>${btn(conn?'ซิงก์ตอนนี้':'เชื่อมต่อ',conn?'sync':'connect','sync-now')}</section>`
+ const inspect=`<button class="audit" data-act="audit"><i>${icon('list')}</i><span class="grow">ตรวจข้อมูลเดิมและสัญญาหนี้<small>${!conn?'เชื่อมสมุดเดิมก่อนตรวจ':!linked?'ตรวจการซิงก์ก่อนเทียบข้อมูล':'เทียบยอดตั้งต้น ประวัติ และหนี้ที่ยังไม่จับคู่'}</small></span>${icon('next')}</button>`
+ const info=card('ข้อมูลบนเครื่องนี้',row('รหัสรุ่นข้อมูล',version,'ใช้เทียบกับอีกเครื่องหลังซิงก์')+row('บัญชีและรายการ',d.accounts.length+' บัญชี',d.tx.length+' รายการ · '+d.debts.length+' สัญญาหนี้')+(conn?row('ตรวจเวอร์ชันบนชีต','›','ตรวจจำนวนรายการก่อนเลือกรับข้อมูล','pull',marker('cloud')):'')+'<small>รหัสรุ่นข้อมูลเปลี่ยนทุกครั้งที่บันทึก รหัสนี้ใช้ตรวจว่าสองเครื่องมีข้อมูลรุ่นเดียวกัน</small>')
+ const tools=card('สำรองและกู้คืน',row('ดาวน์โหลดไฟล์เข้ารหัส','›','รวมรายการและไฟล์แนบ ไม่รวมลิงก์เชื่อมเครื่อง','backup',marker('save'))+row('เปิดไฟล์สำรอง','›','ตรวจไฟล์ก่อนแทนที่ข้อมูลในเครื่อง','restore',marker('rule')))
+ const device=card('แอปบนอุปกรณ์',row('เพิ่มไปยังหน้าจอโฮม','›','ติดตั้งจาก Safari หรือดูสถานะออฟไลน์','install',marker('home'))+legacy+(conn?'<details><summary>จัดการการเชื่อมต่อ</summary>'+btn('หยุดซิงก์เครื่องนี้','disconnect','link red')+'</details>':''))
+ return columns(banner+inspect+info,tools+device)
+}
+function landscape(){
+ return `<svg class="hills" viewBox="0 0 380 165" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff1ae"/><stop offset="1" stop-color="#f2bb69"/></linearGradient></defs><circle cx="302" cy="74" r="58" fill="#fff4b7" opacity=".07"/><circle cx="302" cy="74" r="45" fill="#fff4b7" opacity=".13"/><circle cx="302" cy="74" r="31" fill="url(#sun)"/><path fill="hsl(var(--h) 42% 54%)" d="M140 119Q200 90 222 94T291 82Q335 59 380 70V165H140Z"/><path fill="hsl(var(--h) 47% 38%)" d="M125 132Q201 57 271 100Q300 119 380 83V165H125Z"/><path fill="hsl(var(--h) 64% 25%)" d="M0 129Q151 76 240 122T380 94V165H0Z"/><path fill="hsl(var(--h) 68% 19%)" d="M0 142Q67 98 186 131T380 115V165H0Z"/><path stroke="#fffde2" stroke-width="1.6" fill="none" d="M242 41q5-2 9 3 1-6 7-6m-25 14q4-2 7 2 1-4 5-5"/></svg>`
 }
 function render(){
  if(!d)return
  $('nav').innerHTML=Object.entries(nav).map(([k,t])=>btn(t,k,k===view?'active':'',k)).join('')
  $('#tools').innerHTML=btn('ตั้งค่า','settings','icon','settings')+btn('ล็อก','lock','icon','lock')
  const picker=`<div class="picker">${btn('ก่อนหน้า','prev','icon','prev')}<label>${thai(m,true)}<input type="month" min="1900-01" max="${ym()}" value="${m}" aria-label="เดือนและปี"></label>${btn('ถัดไป','next','icon','next')}${m!==ym()?btn('เดือนนี้','now'):''}</div>`
- main.innerHTML=`<div class="title"><div><h1>${nav[view]}</h1><button class="status" data-act="cloud">${thai(today())} · ${status()}</button></div>${['home','list','chart'].includes(view)?picker:''}</div>${({home,list,bank,debt:debts,chart,cloud})[view]()}${view!=='home'?btn('เพิ่มรายการ','new','icon floating','plus'):''}`
+ main.innerHTML=`<div class="title"><div><h1>${nav[view]}</h1><button class="status" data-act="cloud">${thai(today())} · ${status()}</button></div>${['home','list','chart'].includes(view)?picker:''}</div>${({home,list,bank,debt:debts,chart,cloud})[view]()}${view!=='home'&&view!=='cloud'?btn('เพิ่มรายการ','new','icon floating','plus'):''}`
  const month=$('input[type=month]')
  if(month)month.onchange=()=>{if(month.value>='1900-01'&&month.value<=ym())m=month.value;render()}
  if($('#slider'))$('#slider').oninput=e=>point(+e.target.value)
@@ -404,7 +417,7 @@ function route(act){
  case 'pull':case 'connect':return connect(k==='pull')
  case 'sync':return run(async()=>{try{await sync();toast('ซิงก์แล้ว')}finally{render()}})
  case 'disconnect':if(confirm('หยุดซิงก์โดยเก็บสมุดในเครื่องและบนชีตไว้?'))return run(async()=>{await accept(stored.packet,d,null,null);render()});return
- case 'audit':return run(audit)
+ case 'audit':if(!conn)return connect();return run(audit)
  case 'review':return reviewDebt(comparison.contracts[+i])
  case 'adopt':return editLoan(null,comparison.contracts[+i])
  case 'settings':return settings()
