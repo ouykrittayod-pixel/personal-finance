@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { balance, overlayBills, markBill, undoBill, portfolioAt, simulatePayoff, fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
+import { history12, outlook12, balance, overlayBills, markBill, undoBill, portfolioAt, simulatePayoff, fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
 const d=fresh()
 d.accounts=[{id:'a',title:'bank',open:100000},{id:'b',open:0,title:'card',type:'บัตรเครดิต'}]
 d.tx=[{id:'1',title:'transfer',kind:'move',date:'2024-01-01',n:30000,from:'a',to:'b'}]
@@ -155,4 +155,20 @@ assert.equal(simulatePayoff(loans54,1000,true).first,'large')
 assert.equal(simulatePayoff(loans54,1000,false).first,'small')
 assert.ok(simulatePayoff(loans54,1000,true).interest<simulatePayoff(loans54,0,true).interest)
 assert.equal(loans54[0].n,30000)
+const seven=fresh()
+seven.tx=['in','out','pay','out','move','legacy'].map((kind,i)=>({kind,date:'2026-01-02',n:[10000,2000,3000,100,8000,900][i],sourcePayment:i===3?'bill':null}))
+const timeline=history12(seven,'2026-01')
+assert.equal(timeline.length,12)
+assert.equal(timeline[0].m,'2025-02')
+assert.equal(timeline[10].count,0)
+assert.deepEqual(timeline[11],{m:'2026-01',income:10000,out:2000,paid:3100,net:4900,count:4})
+seven.plan={salary:10000,saving:1000}
+seven.rules=[{enabled:true,kind:'in',n:10000},{enabled:true,kind:'out',title:'water',n:1000}]
+const budget7={rows:[{n:2200,pay:1100,rate:0}],own:[],cash:500,before:200,buffer:100,payday:'2026-12-25'}
+const run7=outlook12(seven,budget7,[{title:'water',cash:1000},{card:true,cash:400},{ref:'loan',cash:1100}])
+assert.equal(run7.periods[0].free,7100)
+assert.equal(run7.periods[1].m,'2027-01')
+assert.equal(run7.periods[1].debt,0)
+assert.equal(run7.periods[2].paid,0)
+assert.equal(budget7.rows[0].n,2200)
 console.log('LEDGER_OK')

@@ -486,7 +486,7 @@ function engDebt0(d, beforeYm) {
 
 }
 
-export function simulatePayoff(items,extra,highest){
+export function simulatePayoff(items,extra,highest,trace){
  const loans=items.filter(x=>x.n>0&&x.pay>0).map(x=>({...x}))
  if(!loans.length)return null
  const budget=sum(loans,x=>x.pay)+extra
@@ -503,6 +503,7 @@ export function simulatePayoff(items,extra,highest){
    if(x.n&&left>0)first??=x.title
    const pay=Math.min(x.n,left);x.n-=pay;left-=pay
   }
+  if(trace&&months<=12)trace.push({debt:sum(loans,x=>x.n),payment:budget-left,interest})
   if(loans.every(x=>!x.n))return {months,interest,first}
  }
  return null
@@ -550,4 +551,40 @@ export function undoBill(d,cycle,bill){
  if(mark.created)d.tx=d.tx.filter(x=>x.id!==mark.tx)
  d.checks=d.checks.filter(x=>x!==mark)
  validate(d)
+}
+
+// A missing month remains a gap, not an observed zero.
+export function history12(d,end){
+ const months=Array.from({length:12},(_,i)=>({m:shift(end,i-11),income:0,out:0,paid:0,net:0,count:0}))
+ const byMonth=new Map(months.map(x=>[x.m,x]))
+ for(const t of d.tx){
+  const x=byMonth.get(t.date.slice(0,7))
+  if(!x||!['in','out','pay'].includes(t.kind))continue
+  x.count++
+  if(t.kind==='in')x.income+=t.n
+  else if(t.kind==='pay'||t.sourcePayment)x.paid+=t.n
+  else x.out+=t.n
+  x.net=x.income-x.out-x.paid
+ }
+ return months
+}
+
+// Twelve full payday cycles with fixed recurring amounts. Cash excludes earmarked savings.
+export function outlook12(d,p,bills,highest=true){
+ const v=d.plan||{},rules=d.rules.filter(r=>r.enabled)
+ const income=(v.salary||sum(rules.filter(r=>r.kind==='in'),r=>r.n))+(v.extraIncome||0)
+ const cost=(v.spending||0)+sum(rules.filter(r=>r.kind==='out'),r=>r.n)+
+  sum(bills.filter(b=>!b.ref&&!b.card&&!rules.some(r=>r.kind==='out'&&r.title===b.title)),b=>b.cash||0)
+ const items=[...p.rows,...p.own].map(x=>({...x,n:x.n==null?null:Math.max(0,x.n-(x.due&&x.due<p.payday?Math.max(0,(x.left??x.pay??0)-(x.interest??Math.round(x.n*x.rate/12))):0))})).filter(x=>x.n>0&&x.pay>0)
+ const trace=[]
+ simulatePayoff(items,v.boost||0,highest,trace)
+ const initial=sum(items,x=>x.n)
+ let free=p.cash-p.before-p.buffer
+ const periods=Array.from({length:12},(_,i)=>{
+  const paid=(trace[i]?.payment||0)+(v.otherPay||0)
+  const net=income-cost-paid-(v.saving||0)
+  free+=net
+  return {m:shift(p.payday.slice(0,7),i),income,cost,paid,saving:v.saving||0,net,free,debt:trace[i]?.debt||0}
+ })
+ return {periods,initial,count:items.length,income,cost}
 }
