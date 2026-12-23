@@ -336,7 +336,7 @@ function overview(){
  const daily=Math.floor((p.cash-before-buffer)/days)
  const due=sum(rows,x=>x.pay||0)+p.dues
  const warning=conn&&(!sourceBook||syncIssue)?'รอซิงก์ · ยอดอาจไม่ครบ':rows.some(x=>x.n==null)?'ยังมียอดรอตรวจ · รวมเฉพาะที่ทราบ':'ประมาณจากข้อมูลที่บันทึก'
- return {rows,own,calendar,payday,days,before,buffer,daily,reserve,warning,...p,worth:p.worth-debt,debt:p.debt+debt,dues:due}
+ return {cashBills,rows,own,calendar,payday,days,before,buffer,daily,reserve,warning,...p,worth:p.worth-debt,debt:p.debt+debt,dues:due}
 }
 function debtPanel(full=false){
  const p=overview(),show=n=>hidden?'••••':fmt(n)
@@ -376,10 +376,17 @@ function strategy(){
  '<p>ประมาณด้วยอัตราปัจจุบันหาร 12 งบผ่อนคงที่ โอนงบงวดที่จบไปหนี้ถัดไป ไม่กู้เพิ่ม เริ่มเดือนนี้ เฉพาะสัญญาที่ทราบยอดและค่างวด ไม่รวมบัตรในสมุด ค่าปรับและยอดค้างแยก</p>'+btn('แก้แผน','budget','soft full'))
 }
 
+function dailyAccount(){
+ const choices=d.accounts.filter(a=>a.type!=='บัตรเครดิต')
+ if(d.dailyAccountId)return choices.find(a=>a.id===d.dailyAccountId)
+ const first=d.snapshots?.at(-1)?.accounts?.[0]
+ const matches=first?.match?choices.filter(a=>a.title.toLowerCase().includes(first.match.toLowerCase())):[]
+ return matches.length===1?matches[0]:choices[0]
+}
 function hero(){
- const first=forecast(d)[0],cash=position(d).cash,held=first.spent+first.paid+overview().reserve+overview().buffer,free=cash-held
- const show=n=>hidden?'••••':fmt(n)
- return `<section class="hero">${landscape()}<div class="between"><span>เหลือหลังกันงบที่ทราบเดือนนี้</span>${btn(hidden?'แสดงยอด':'ซ่อนยอด','hide','icon','eye')}</div><div class="big">${show(free)}</div><button class="why" data-act="why">คิดจากรายการที่บันทึกไว้ ${icon('next')}</button><div class="split"><div><small>ยอดรวมวันนี้</small>${show(cash)}</div><div><small>กันไว้จ่าย</small>${show(held)}</div></div></section>`
+ const a=dailyAccount(),show=n=>hidden?'••••':fmt(n)
+ return `<section class="hero">${landscape()}<div class="between"><span>เงินกินใช้วันนี้</span>${btn(hidden?'แสดงยอด':'ซ่อนยอด','hide','icon','eye')}</div><div class="big">${a?show(balance(d,a.id)):'—'}</div><button class="why" data-act="dailybank"><span style="overflow-wrap:anywhere">${a?esc(a.title):'เลือกบัญชี'} · เปลี่ยนบัญชี</span> ${icon('next')}</button><small>เฉพาะยอดบัญชีนี้ ก่อนหักบิล</small>
+ <div class="split"><div><small>รวมทุกบัญชีและบัตร</small>${show(position(d).cash)}</div><div><small>ภาระจากชีต</small>${conn&&sourceBook?show(overview().reserve):'รอซิงก์'}</div></div><button class="why" data-act="why">ดูยอดแยกบัญชีและบิล ${icon('next')}</button></section>`
 }
 function parseSlip(raw){
  const s=raw.replace(/[๐-๙]/g,c=>String(c.charCodeAt(0)-3664)).replace(/(\d),(?=\d{3}\b)/g,'$1')
@@ -981,9 +988,18 @@ function route(act){
  case 'budget':return budget()
  case 'strategy':return strategy()
  case 'source':case 'review':return reviewDebt(comparison.contracts[+i])
+ case 'dailybank':{
+  const choices=d.accounts.filter(a=>a.type!=='บัตรเครดิต')
+  if(!choices.length)return editAccount()
+  return modal('บัญชีสำหรับกินใช้',select('daily','เลือกบัญชีที่ใช้ประจำ',choices.map(a=>[a.id,a.title]),dailyAccount()?.id)+'<small>เปลี่ยนเฉพาะยอดหลักบนหน้าภาพรวม ไม่มีการโอนเงินหรือปรับยอด</small>',f=>change(book=>{book.dailyAccountId=f.daily}))
+ }
  case 'why':{
-  const x=forecast(d)[0]
-  return modal('เงินใช้ได้เดือนนี้',row('ยอดบัญชีรวมบัตร',fmt(position(d).cash))+row('รายจ่ายประจำที่เหลือ',fmt(-x.spent))+row('ค่างวดที่เหลือ',fmt(-x.paid))+row('ภาระจากชีต',fmt(-overview().reserve))+row('งบอื่นและออม',fmt(-overview().buffer))+row('เหลือใช้',fmt(position(d).cash-x.paid-x.spent-overview().reserve-overview().buffer),overview().warning)+'<p>ไม่รวมรายรับในอนาคต งบรายหมวด หรือค่าใช้จ่ายที่ยังไม่ได้ใส่ในรายการประจำและสัญญา ตรวจว่าหนี้จากแอปเดิมครบก่อนใช้ยอดนี้</p>')
+  const x=forecast(d)[0],p=overview(),a=dailyAccount()
+  const show=n=>hidden?'••••':fmt(n)
+  const parts=p.cashBills.map(b=>row(b.title,show(b.cash),b.due?thai(b.due):'ยังไม่ระบุวัน')).join('')+p.rows.filter(b=>b.due&&b.due.slice(0,7)<=ym()&&b.pay).map(b=>row(b.title,show(b.pay),thai(b.due))).join('')
+  return modal('ที่มาของยอดวันนี้',(a?row(a.title,show(balance(d,a.id)),'บัญชีกินใช้ · ก่อนหักบิล'):'')+
+  '<details open><summary>ทุกบัญชีรวมบัตร</summary>'+d.accounts.map(b=>row(b.title,show(balance(d,b.id)),b.type)).join('')+row('ยอดรวม',show(p.cash))+'</details><h3>ภาระจากชีต</h3>'+parts+
+  row('รวมจากชีต',conn&&sourceBook?show(p.reserve):'รอซิงก์',p.warning)+row('รายจ่ายประจำที่เหลือ',show(x.spent))+row('ค่างวดในสมุด',show(x.paid))+row('งบอื่นและออม',show(p.buffer))+row('ยอดรวมทุกบัญชีหลังกันงบ',show(p.cash-x.paid-x.spent-p.reserve-p.buffer),'รวมบัญชีที่กันเงินไว้เพื่อวัตถุประสงค์อื่นด้วย')+'<p>ยอดนี้แยกจากบัญชีกินใช้ ไม่รวมรายรับในอนาคตและบิลอ้างอิงที่ยังไม่ได้ผูกกับรายการจริง</p>')
  }
  case 'new':return modal('บันทึกรายการ',actions())
  case 'account':return editAccount(d.accounts.find(x=>x.id===i))
