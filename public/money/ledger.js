@@ -200,7 +200,13 @@ export function reconcile(d,docs){
   const l={...raw,...patch[raw.id]},ref=String(raw.id||'')
   const linked=ref&&[...d.debts,...d.accounts].find(x=>x.sourceDebt===ref)
   const same=[...d.debts,...d.accounts].find(x=>norm(x.title)===norm(l.name))
-  return {ref,title:String(l.name||l.lender||'สัญญาเดิม'),model:l.model,linked,same}
+  return {ref,title:String(l.name||l.lender||'สัญญาเดิม'),model:l.model,linked,same,
+   original:{
+    principal:Number.isFinite(l.principal)?Math.round(l.principal*100):null,
+    payment:Number.isFinite(l.payment)?Math.round(l.payment*100):null,
+    annualRate:l.model==='monthly_interest'&&Number.isFinite(l.rate)?Number((l.rate*100).toFixed(6)):null,
+    cycle:/^\d{4}-(0[1-9]|1[012])$/.test(String(l.asOfCycle))?String(l.asOfCycle):''
+   }}
  })
  const signature=x=>JSON.stringify([x.date,x.kind,x.n,norm(x.title)])
  const counts=new Map()
