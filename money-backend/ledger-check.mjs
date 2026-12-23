@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { history12, outlook12, balance, overlayBills, markBill, undoBill, portfolioAt, simulatePayoff, fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
+import { reviewCash, payoffOptions, history12, outlook12, balance, overlayBills, markBill, undoBill, portfolioAt, simulatePayoff, fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
 const d=fresh()
 d.accounts=[{id:'a',title:'bank',open:100000},{id:'b',open:0,title:'card',type:'บัตรเครดิต'}]
 d.tx=[{id:'1',title:'transfer',kind:'move',date:'2024-01-01',n:30000,from:'a',to:'b'}]
@@ -171,4 +171,20 @@ assert.equal(run7.periods[1].m,'2027-01')
 assert.equal(run7.periods[1].debt,0)
 assert.equal(run7.periods[2].paid,0)
 assert.equal(budget7.rows[0].n,2200)
+const cash8={cash:10000,before:2000,buffer:1000,days:5}
+const plan8={periods:Array.from({length:12},(_,i)=>({free:8500,net:2000,m:String(i)})),items:loans54}
+const before8=JSON.stringify(plan8)
+const trial8=reviewCash(cash8,plan8,{price:9001,down:1000,fee:300,count:3,firstNow:true,floor:1000,daily:100})
+assert.equal(trial8.available,5500)
+assert.equal(trial8.upfront,3767)
+assert.equal(trial8.left,1733)
+assert.equal(trial8.first.m,'1')
+assert.equal(trial8.rows[2].pay,0)
+assert.equal(trial8.rows[11].left,7000-9301)
+assert.equal(trial8.beyond,0)
+assert.equal(reviewCash(cash8,plan8,{price:8000,fee:100}).left,-1100)
+assert.equal(reviewCash(cash8,plan8,{price:14000,count:14}).beyond,2000)
+assert.throws(()=>reviewCash(cash8,plan8,{price:100,count:2,down:101}))
+assert.deepEqual(payoffOptions(plan8,1000).map(x=>x.first),['large','small'])
+assert.equal(JSON.stringify(plan8),before8)
 console.log('LEDGER_OK')

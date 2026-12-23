@@ -1,4 +1,4 @@
-import {today,day,shift,sum,fresh,check,balance,accrue,repeat,validate,position,forecast,id,b64,un64,salt,derive,seal,decrypt,credentials,read,transmit,disk,reconcile,portfolioAt,simulatePayoff,overlayBills,markBill,undoBill,history12,outlook12} from './ledger.js'
+import {today,day,shift,sum,fresh,check,balance,accrue,repeat,validate,position,forecast,id,b64,un64,salt,derive,seal,decrypt,credentials,read,transmit,disk,reconcile,portfolioAt,simulatePayoff,overlayBills,markBill,undoBill,history12,outlook12,reviewCash,payoffOptions} from './ledger.js'
 import {download,excel,printTables} from './reports.js'
 const $=s=>document.querySelector(s),pop=$('dialog'),main=$('main'),fmt=(n)=> (n<0?'−':'')+'฿'+(Math.abs(n)/100).toLocaleString('en-US',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -355,7 +355,7 @@ function home(){
  const feed=card('รายการล่าสุด',records(monthList().slice(0,5)),btn('ดูทั้งหมด','list','link','next'))
  const first=forecast(d)[0]
  const shortcut=conn&&!sourceBook?btn('ตรวจสัญญาหนี้จากแอปเดิม','audit','soft full','list'):''
- return columns(hero()+actions()+(sourceBook&&conn?billSummary(sourceBook,true):btn("เช็กลิสต์จ่ายบิล","bills","soft full","bills"))+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
+ return columns(hero()+actions()+assistantCard()+(sourceBook&&conn?billSummary(sourceBook,true):btn("เช็กลิสต์จ่ายบิล","bills","soft full","bills"))+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
 }
 function list(){
  const tabs=[['all','ทั้งหมด'],...Object.entries(kinds).slice(0,4)]
@@ -462,7 +462,7 @@ function analyticDetail(i,projected){
 }
 
 function chart(){
- return columns(historyPanel()+categories()+snapshot()+card('รายงาน '+thai(m,true),'<div class="pair">'+btn('Excel','excel','soft','save')+btn('พิมพ์ / PDF','pdf','soft','save')+'</div><small>รายงานไม่เข้ารหัส เก็บในที่ส่วนตัว</small>'),futurePanel())
+ return columns(assistantCard()+historyPanel()+categories()+snapshot()+card('รายงาน '+thai(m,true),'<div class="pair">'+btn('Excel','excel','soft','save')+btn('พิมพ์ / PDF','pdf','soft','save')+'</div><small>รายงานไม่เข้ารหัส เก็บในที่ส่วนตัว</small>'),futurePanel())
 }
 const models={monthly_interest:'สินเชื่อดอกเบี้ยรายเดือน',schedule:'ตารางผ่อนเฉพาะสัญญา',revolving:'วงเงินหมุนเวียน',installment:'ผ่อนสินค้า',statement:'ใบแจ้งยอด',frozen:'หนี้หยุดดอก',limit:'วงเงิน'}
 async function audit(onlyDebts=false){
@@ -633,14 +633,76 @@ function plan(limits){
   else for(const [k,v] of Object.entries(f))copy.plan[k]=cents(v)
  }))
 }
-function trial(){
- modal('ลองซื้อหรือผ่อน',money('price','ราคา',1000)+input('count','จำนวนงวด · 0 ซื้อสด','number',0,'required min="0" max="120"')+money('down','เงินดาวน์',0,0)+money('fee','ดอกเบี้ยและค่าธรรมเนียมรวม',0,0)+'<div id="trial"></div><small>ไม่บันทึก เริ่มผ่อนเดือนหน้า แสดงเฉพาะ 12 เดือนแรก</small>')
+function assistantState(){
+ const p=overview(),bills=conn&&sourceBook?sourceBook.bills:[]
+ const uncertain=!!(conn&&(!sourceBook||syncIssue||dirty()||!navigator.onLine))||p.rows.some(x=>x.n==null||x.arrears>0||x.remark?.includes('ตรวจใบแจ้ง'))||bills.some(x=>!x.paid&&x.cash==null)
+ const projection=outlook12(d,p,bills,highestFirst)
+ const cash=reviewCash(p,projection)
+ return {p,projection,cash,uncertain}
+}
+function assistantCard(){
+ const {p,projection,cash,uncertain}=assistantState()
+ const title=cash.left<0?'ขาดก่อนเงินออก':uncertain?'มีภาระรอตรวจ':cash.first&&projection.income?'เสี่ยงติดลบในแผน':'เหลือก่อนเงินออก'
+ return '<section class="panel helper8">'+head('ผู้ช่วยการเงิน',btn('ดูคำแนะนำ','coach','soft','next'))+
+ row(title,hidden?'••••':fmt(cash.left),'ก่อน '+thai(p.payday)+' · ตามยอดที่ทราบ','coach')+
+ '<div class="pair">'+btn('ลองซื้อ / ผ่อน','trial','soft')+btn('โปะหนี้ตัวไหน','priorities','soft')+'</div></section>'
+}
+function caution8(uncertain){
+ return uncertain?'<p class="risk">ยอดยังไม่ครบหรือมีรายการต้องตรวจ เช็กยอดค้าง ใบแจ้ง และการซิงก์ก่อนตัดสินใจ</p>':''
+}
+function coach(){
+ const {p,projection,cash,uncertain}=assistantState()
+ const bills=p.calendar.filter(x=>x.due<p.payday)
+ const over=breakdown().filter(x=>x.cap&&x.n>x.cap)
+ const next=!projection.income?'ยังไม่ได้ตั้งรายได้':cash.first?'คาดว่าเหลือติดลบรอบ '+thai(cash.first.m,true):cash.short?'รายจ่ายเกินรายรับรอบ '+thai(cash.short.m,true):'ยอดสะสมไม่ติดลบใน 12 รอบที่จำลอง'
+ modal('เงินพอถึงวันเงินออกไหม',head(cash.left<0?'ขาด '+fmt(-cash.left):'เหลือ '+fmt(cash.left))+
+ '<small>ก่อน '+thai(p.payday)+' · อีก '+p.days+' วัน · ไม่บวกรายได้ล่วงหน้า</small>'+
+ row('ยอดบัญชีสุทธิ',fmt(p.cash))+row('บิลและงวดก่อนเงินออก',fmt(-p.before))+row('งบอื่น ค่างวดอื่น และออม',fmt(-p.buffer))+
+ (cash.left>=0?row('เฉลี่ยต่อวันที่เหลือ',fmt(p.daily),'ก่อนค่าใช้จ่ายที่ยังไม่ได้ใส่ในแผน'):'<p class="risk">กันเงินไม่ครบตามแผน ชะลอซื้อของและโปะเพิ่ม ตรวจบิลที่จ่ายแล้วก่อน</p>')+
+ caution8(uncertain)+head('รายการก่อนเงินออก',btn('เช็กบิล','bills','link'))+
+ (bills.map(x=>row(x.title,fmt(x.pay),(x.estimated?'วันที่วางแผน ':'')+thai(x.due))).join('')||'<p>ไม่มีรายการที่ทราบกำหนดในช่วงนี้</p>')+
+ (over.length?head('เกินงบ · '+thai(m,true))+over.map(x=>row(x.g,fmt(x.n-x.cap),'ส่วนเกินงบ','cat:'+x.i)).join(''):'')+
+ head('มองล่วงหน้า')+'<p>'+esc(next)+'</p>'+btn('ปรับแผนเงินเดือน','budget','soft full')+
+ '<div class="pair">'+btn('ลองซื้อ / ผ่อน','trial','soft')+btn('เทียบการโปะ','priorities','soft')+'</div><small>วิเคราะห์ตามกฎในเครื่องจากข้อมูลในสมุดและชีต</small>')
+}
+function priorities(){
+ const {p,projection,cash,uncertain}=assistantState()
+ modal('โปะหนี้ตัวไหนก่อน',money('extra','ลองโปะเพิ่มต่อรอบ (บาท)',(d.plan?.boost||0)/100,0)+
+ '<div id="ranking8" aria-live="polite"></div><small>เฉพาะ '+projection.count+' สัญญาที่ทราบยอดและงวด เริ่มรอบหน้า คิดอัตราปัจจุบันหาร 12 และทบงบที่ผ่อนจบ ไม่รวมยอดค้างแยกหรือค่าปิดก่อนกำหนด</small>'+btn('ตั้งงบโปะในแผน','budget','soft full'))
  const el=$('dialog form')
  el.oninput=()=>{
-  const f=Object.fromEntries(new FormData(el)),cost=cents(f.price),count=+f.count,cash=count?cents(f.down):cost+cents(f.fee)
-  if(!el.checkValidity()||count&&cash>cost){$('#trial').textContent='ตรวจราคากับเงินดาวน์';return}
-  const payment=count?Math.ceil((cost+cents(f.fee)-cash)/count):0,rows=forecast(d,cash,payment,count)
-  $('#trial').innerHTML=row('เงินหลังซื้อ',fmt(position(d).cash-cash))+row('งวดละ',fmt(payment))+row('รวมทั้งสัญญา',fmt(cost+cents(f.fee)))+warning(rows)
+  const box=$('#ranking8')
+  if(!el.checkValidity()){box.textContent='ตรวจงบโปะ';return}
+  const extra=cents(el.elements.extra.value)
+  const [a,b]=payoffOptions(projection,extra)
+  const compare=opt=>head(opt.high?'ดอกสูงก่อน':'ยอดน้อยก่อน')+
+   row('ลำดับแรก',opt.first||'ไม่มีงวดให้โปะ')+
+   (opt.months?row('เวลาปิดโดยประมาณ',opt.months+' รอบ','ดอกและค่าธรรมเนียม '+fmt(opt.interest)):'<p>ยังจำลองวันปิดไม่ได้ใน 50 ปี</p>')+
+   (opt.saved!=null?row('ประหยัดเทียบไม่โปะ',fmt(opt.saved),'ฐานเปรียบเทียบใช้ดอกสูงก่อน'):'')
+  const plan=outlook12({...d,plan:{...d.plan,boost:extra}},p,conn&&sourceBook?sourceBook.bills:[],true)
+  const risk=plan.periods.find(x=>x.net<0||x.free<0)
+  const msg=!projection.count?'ยังไม่มีสัญญาที่ใช้เปรียบเทียบได้':cash.left<0?'เงินก่อนวันเงินออกขาดอยู่ ควรชะลอการโปะ':!projection.income?'ตั้งรายได้ก่อนประเมินงบโปะ':risk?'งบไม่พอในรอบ '+thai(risk.m,true)+' เมื่อใช้แผนดอกสูงก่อน ลองลดงบโปะ':uncertain?'ตรวจภาระที่ยังไม่รวมก่อนเพิ่มงบ':!extra?'ระบุงบโปะเพื่อเปรียบเทียบ':a.interest==null||b.interest==null?'ยังเทียบดอกเบี้ยรวมไม่ได้':a.interest===b.interest?'ดอกเบี้ยรวมเท่ากันในแบบจำลอง':(a.interest<b.interest?'ดอกสูงก่อน':'ยอดน้อยก่อน')+' ประหยัดกว่า '+fmt(Math.abs(a.interest-b.interest))
+  box.innerHTML='<p class="hint8">'+esc(msg)+'</p>'+caution8(uncertain)+(projection.count?compare(a)+compare(b):'')
+ }
+ el.oninput()
+}
+function trial(){
+ const {p,projection,uncertain}=assistantState()
+ modal('ลองซื้อหรือผ่อน',money('price','ราคาสินค้า',1000)+
+ '<div class="pair">'+input('count','งวด · 0 ซื้อสด','number',0,'required min="0" max="120" step="1"')+money('down','ดาวน์',0,0)+'</div>'+
+ money('fee','ดอกเบี้ยและค่าธรรมเนียมรวม',0,0)+tick('firstNow','จ่ายงวดแรกวันนี้',false)+
+ money('floor','เงินสำรองที่ห้ามใช้',0,0)+money('daily','ค่าใช้จ่ายต่อวันที่ยังไม่ได้กันไว้ก่อนเงินออก',0,0)+
+ '<div id="trial" aria-live="polite"></div><small>จำลองเท่านั้น ไม่บันทึกหรือสั่งซื้อ งวดแรกเริ่มรอบเงินเดือนถัดไปหากไม่เลือกวันนี้</small>')
+ const el=$('dialog form')
+ el.oninput=()=>{
+  const f=Object.fromEntries(new FormData(el)),count=+f.count,price=cents(f.price),down=cents(f.down)
+  if(!el.checkValidity()||count&&down>price){$('#trial').textContent='ตรวจราคากับเงินดาวน์';return}
+  const x=reviewCash(p,projection,{price,count,down,fee:cents(f.fee),floor:cents(f.floor),daily:cents(f.daily),firstNow:!!f.firstNow})
+  const msg=x.left<0?'ขาด '+fmt(-x.left)+' ก่อนเงินออก':!projection.income?'ตั้งรายได้เพื่อดูความเสี่ยงล่วงหน้า':x.first?'เงินต่ำกว่าเงินสำรองในรอบ '+thai(x.first.m,true):x.short?'รายจ่ายเกินรายได้รอบ '+thai(x.short.m,true):'ยังไม่ติดลบตามแผนที่ทราบ'
+  $('#trial').innerHTML='<p class="hint8">'+esc(msg)+'</p>'+caution8(uncertain)+row('ยอดจ่ายวันนี้',fmt(x.upfront))+row('ก่อนซื้อ → หลังซื้อ',fmt(x.left),'ก่อนซื้อ '+fmt(x.available)+' หลังกันบิลและเงินสำรอง')+
+   (count?row('งวดละประมาณ',fmt(x.payment),count+' งวด · รวมค่าธรรมเนียม'):'')+row('รวมตลอดสัญญา',fmt(x.total))+
+   (projection.income?row('ต่ำสุดหลังกันสำรอง',fmt(x.low),'วันนี้และสิ้นรอบ 12 รอบข้างหน้า'):'')+
+   (x.beyond?row('ยังต้องจ่ายหลังช่วงจำลอง',fmt(x.beyond)):'')
  }
  el.oninput()
 }
@@ -717,6 +779,8 @@ function route(act){
  case 'filter':view='list';filter=i;break
  case 'cat':return modal(cats[i],records(monthList().filter(x=>x.kind==='out'&&category(x)===cats[i])))
  case 'point':return point(+i)
+ case 'coach':return coach()
+ case 'priorities':return priorities()
  case 'trial':return trial()
  case 'limits':case 'plan':return plan(k==='limits')
  case 'excel':return excel(report(),m)

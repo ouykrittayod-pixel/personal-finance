@@ -586,5 +586,37 @@ export function outlook12(d,p,bills,highest=true){
   free+=net
   return {m:shift(p.payday.slice(0,7),i),income,cost,paid,saving:v.saving||0,net,free,debt:trace[i]?.debt||0}
  })
- return {periods,initial,count:items.length,income,cost}
+ return {periods,initial,count:items.length,income,cost,items}
+}
+
+// Decisions are derived locally. No mutation, payment or network calls.
+export function reviewCash(p,projection,{floor=0,daily=0,price=0,down=0,fee=0,count=0,firstNow=false}={}){
+ check([floor,daily,price,down,fee,count].every(x=>Number.isSafeInteger(x)&&x>=0)&&count<=120&&(!count||down<=price),'ตรวจราคา เงินดาวน์ และจำนวนงวด')
+ const total=price+fee,principal=count?total-down:0
+ const part=count?Math.floor(principal/count):0,remainder=count?principal%count:0
+ const installment=i=>i>=count?0:part+(i<remainder?1:0)
+ const offset=count&&firstNow?1:0
+ const upfront=count?down+(offset?installment(0):0):total
+ const reserved=floor+daily*p.days,available=p.cash-p.before-p.buffer-reserved
+ const left=available-upfront
+ let committed=upfront
+ const rows=projection.periods.map((x,i)=>{
+  const pay=installment(i+offset)
+  committed+=pay
+  return {m:x.m,pay,left:x.free-reserved-committed,margin:x.net-pay}
+ })
+ return {total,upfront,available,left,rows,low:Math.min(left,...rows.map(x=>x.left)),
+  first:rows.find(x=>x.left<0),short:rows.find(x=>x.margin<0),
+  payment:installment(0),beyond:total-committed}
+}
+export function payoffOptions(projection,extra){
+ const eligible=projection.items.filter(x=>x.rate>=0&&Number.isFinite(x.rate))
+ const base=simulatePayoff(eligible,0,true)
+ return [true,false].map(high=>{
+  const result=simulatePayoff(eligible,extra,high)
+  const first=eligible.filter(x=>x.n+Math.round(x.n*x.rate/12)>x.pay)
+   .sort((a,b)=>(high?b.rate-a.rate:0)||(a.n+Math.round(a.n*a.rate/12)-a.pay)-(b.n+Math.round(b.n*b.rate/12)-b.pay))[0]
+  return {high,first:first?.title,months:result?.months,interest:result?.interest,
+   saved:base&&result?base.interest-result.interest:null}
+ })
 }
