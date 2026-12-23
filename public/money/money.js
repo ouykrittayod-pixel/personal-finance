@@ -405,9 +405,62 @@ async function recognizeSlip(file){
  const worker=await window.Tesseract.createWorker('tha+eng',1,{workerPath:base+'worker.min.js',workerBlobURL:false,corePath:base+'tesseract-core-lstm.wasm.js',langPath:base.slice(0,-1),cacheMethod:'none'})
  try{return (await worker.recognize(file)).data.text}finally{await worker.terminate()}
 }
+function statementPlan(book,data,map){
+ check(data?.format==='money-history-1'&&Array.isArray(data.rows)&&data.rows.length>0&&data.rows.length<=5000,'เลือกไฟล์ประวัติ JSON ที่รองรับ')
+ const add=[],possible=[],seen=new Set(book.tx.map(t=>t.id))
+ let skipped=0
+ for(const r of data.rows){
+  check(/^stmt_[a-f0-9]{28}_\d+$/.test(r.id)&&typeof r.title==='string'&&r.title.length<=250&&typeof r.date==='string'&&['in','out','move'].includes(r.kind),'รูปแบบประวัติผิดพลาด')
+  const from=map.get(r.src),to=map.get(r.dst)
+  check((r.kind==='in'?r.src==='':from)&&(r.kind==='out'?r.dst==='':to),'ตรวจบัญชีที่จับคู่')
+  if(seen.has(r.id)){skipped++;continue}
+  seen.add(r.id)
+  const t={id:r.id,date:r.date,title:r.title,n:r.n,kind:r.kind,from:from||'',to:to||'',history:true}
+  if(book.tx.some(x=>x.date===t.date&&x.n===t.n&&((from&&x.from===from)||(to&&x.to===to)||(!x.from&&!x.to))))possible.push(t)
+  else add.push(t)
+ }
+ validate({...book,tx:book.tx.concat(add,possible)})
+ return {add,possible,skipped}
+}
+function statementImport(){
+ const version=stored.packet._w
+ let plan=null
+ modal('นำเข้าประวัติ KBank',input('batch','ไฟล์จาก ChatGPT (.json)','file','','required accept=".json,application/json"')+'<div id="stmtReview"></div>',async()=>{
+  check(plan?.add.length&&version===stored.packet._w,'เปิดไฟล์อีกครั้งเพื่อตรวจข้อมูลล่าสุด')
+  await change(book=>book.tx.push(...plan.add))
+ },'เพิ่มประวัติที่ไม่ซ้ำ')
+ const field=pop.querySelector('[name=batch]'),review=$('#stmtReview'),submit=pop.querySelector('[type=submit]')
+ submit.disabled=true
+ field.onchange=async()=>{
+  plan=null;submit.disabled=true;review.textContent=''
+  const file=field.files[0]
+  if(!file)return
+  try{
+   check(file.size<4000000,'ไฟล์ใหญ่เกินไป')
+   const data=JSON.parse(await file.text())
+   if(field.files[0]!==file)return
+   check(Array.isArray(data.rows),'ไฟล์ไม่ถูกต้อง')
+   const codes=[...new Set(data.rows.flatMap(r=>[r.src,r.dst]).filter(Boolean))]
+   check(codes.length>0&&codes.length<=20&&codes.every(c=>typeof c==='string'&&/^\d{4}$/.test(c)),'ตรวจเลขบัญชี')
+   review.innerHTML=codes.map(c=>'<label>บัญชี x'+c+'<select required><option value="">เลือกบัญชี</option>'+d.accounts.map(a=>'<option value="'+esc(a.id)+'" '+(a.title.includes(c)?'selected':'')+'>'+esc(a.title)+'</option>').join('')+'</select></label>').join('')+'<div class="summaryImport"></div>'
+   const summary=review.lastElementChild
+   review.onchange=()=>{
+    plan=null;submit.disabled=true
+    try{
+     const ids=Array.from(review.querySelectorAll('select'),e=>e.value)
+     check(ids.every(Boolean)&&new Set(ids).size===codes.length,'เลือกบัญชีให้ครบและไม่ซ้ำกัน')
+     plan=statementPlan(d,data,new Map(codes.map((c,i)=>[c,ids[i]])))
+     summary.innerHTML='<p>เพิ่ม '+plan.add.length+' รายการ · มีแล้ว '+plan.skipped+' · ข้ามที่อาจซ้ำ '+plan.possible.length+'</p><small>เพิ่มเฉพาะประวัติ มีผลกับรายงาน ยอดเงินปัจจุบันคงเดิม โปรดตรวจบัญชีก่อนยืนยัน</small>'+[[plan.possible,'ข้ามเพราะวันและยอดตรงกัน'],[plan.add,'รายการที่จะเพิ่ม']].map(([rows,label])=>'<details><summary>'+label+'</summary>'+rows.map(t=>'<p>'+esc(t.date+' '+t.title)+' · '+fmt(t.n)+'</p>').join('')+'</details>').join('')
+     submit.disabled=!plan.add.length
+    }catch(e){summary.textContent=e.message}
+   }
+   review.onchange()
+  }catch(e){review.textContent='ตรวจไฟล์อีกครั้ง · '+e.message}
+ }
+}
 function inboxButton(){
  const q=d.inbox||[],due=q.filter(x=>x.due)
- return btn('รับสลิปและบิล · รอตรวจ '+(q.length-due.length)+' · รอจ่าย '+due.length,'inbox','soft full','bills')
+ return btn('รับสลิปและบิล · รอตรวจ '+(q.length-due.length)+' · รอจ่าย '+due.length,'inbox','soft full','bills')+btn('นำเข้าประวัติ KBank','statement','soft full','save')
 }
 function inbox(){
  const q=d.inbox||[]
@@ -852,6 +905,7 @@ function route(act){
  const [k,i]=act.split(':'),l=d?.debts.find(x=>x.id===i),t=d?.tx.find(x=>x.id===i)
  if(Object.hasOwn(nav,k)){if(d){pop.close();view=k;filter='all';scrollTo(0,0);render()}return}
  switch(k){
+ case 'statement':return statementImport()
  case 'snowball':case 'avalanche':highestFirst=k==='avalanche';break
  case 'past':case 'future':return analyticDetail(+i,k==='future')
  case 'jumpmonth':m=i;filter='all';return route('list')
