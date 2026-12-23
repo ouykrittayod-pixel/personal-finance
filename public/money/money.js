@@ -214,8 +214,10 @@ function billSummary(book,compact=false){
  '<small>รายการที่ติ๊กที่นี่ซิงก์ผ่านสมุดเข้ารหัส ไม่เปลี่ยนเช็กลิสต์ในแอปเก่า</small>'),compact?btn('เปิดบิล','bills','soft','next'):'')
 }
 function bills(){
+ const pending=(d.inbox||[]).filter(x=>x.due)
+ const incoming=inboxButton()+(pending.length?card('ใบแจ้งหนี้รอจ่าย',pending.map(x=>row(x.title,fmt(cents(x.amount)),thai(x.when),'inspect:'+x.id)).join('')+'<small>แยกจากงบและบิลเดิม เลือกประเภทชำระเมื่อจ่ายจริง</small>'):'')
  const book=billBook()
- if(!book)return columns(card('เช็กลิสต์จ่ายบิล','<p>เชื่อมและซิงก์ชีตเพื่อโหลดรายการเดิม</p>'+btn(conn?'โหลดบิล':'เชื่อมชีต',conn?'sync':'cloud','solid full')),'')
+ if(!book)return columns(incoming+card('เช็กลิสต์จ่ายบิล','<p>เชื่อมและซิงก์ชีตเพื่อโหลดรายการเดิม</p>'+btn(conn?'โหลดบิล':'เชื่อมชีต',conn?'sync':'cloud','solid full')),'')
  const controls='<div class="between">'+btn('ก่อนหน้า','billprev','soft','prev')+btn('รอบปัจจุบัน','billnow','link')+btn('ถัดไป','billnext','soft','next')+'</div>'
  const group=(title,filter)=>{
   const rows=book.bills.map((x,i)=>{
@@ -226,7 +228,7 @@ function bills(){
   }).join('')
   return rows?card(title,rows):''
  }
- return columns(controls+billSummary(book)+btn('แผนเงินเดือน','budget','soft full')+
+ return columns(incoming+controls+billSummary(book)+btn('แผนเงินเดือน','budget','soft full')+
  (syncIssue?btn('ซิงก์ไม่สำเร็จ · ตรวจสถานะ','cloud','warn full'):''),
  group('รอจ่าย',x=>!x.paid&&!x.card)+group('รอตรวจยอดบัตร',x=>!x.paid&&x.card)+group('จ่ายแล้ว',x=>x.paid))
 }
@@ -236,7 +238,7 @@ function billDialog(i){
  if(b.paid){
   const t=mark&&d.tx.find(x=>x.id===mark.tx)
   const conflict=mark&&sourceDocs['cycles/'+book.cycle]?.data?.bills?.[b.id]?.paid
-  return modal(b.title,row('ยอดที่บันทึก',b.gross==null?'ไม่ระบุ':fmt(b.gross),b.date?thai(b.date):'')+
+  return modal(b.title,(t?.file?btn('ดาวน์โหลดหลักฐาน','file:'+t.id,'link'):mark?.file?btn('ดาวน์โหลดหลักฐาน','markproof:'+mark.bill,'link'):'')+row('ยอดที่บันทึก',b.gross==null?'ไม่ระบุ':fmt(b.gross),b.date?thai(b.date):'')+
    (conflict?'<p class="risk">พบการติ๊กทั้งสองระบบ แสดงยอดเดิมจากชีต ตรวจรายการในสมุดก่อนยกเลิก</p>':'')+
    (mark?(t?row(accountName(t.from),fmt(t.n),mark.created?'สร้างจากบิล':'ใช้รายการเดิม'):'<p>ติ๊กสถานะเท่านั้น</p>')+btn('ยกเลิกการติ๊ก','unbill:'+i,'soft full'):'<p>จ่ายแล้วในแอปเดิม ไม่หักเงินซ้ำ</p>'))
  }
@@ -351,16 +353,113 @@ function hero(){
  const show=n=>hidden?'••••':fmt(n)
  return `<section class="hero">${landscape()}<div class="between"><span>เหลือหลังกันงบที่ทราบเดือนนี้</span>${btn(hidden?'แสดงยอด':'ซ่อนยอด','hide','icon','eye')}</div><div class="big">${show(free)}</div><button class="why" data-act="why">คิดจากรายการที่บันทึกไว้ ${icon('next')}</button><div class="split"><div><small>ยอดรวมวันนี้</small>${show(cash)}</div><div><small>กันไว้จ่าย</small>${show(held)}</div></div></section>`
 }
+function parseSlip(raw){
+ const s=raw.replace(/[๐-๙]/g,c=>String(c.charCodeAt(0)-3664)).replace(/(\d),(?=\d{3}\b)/g,'$1')
+ const date=s.match(/\b(0?[1-9]|[12]\d|3[01])[ /.-]+(0?[1-9]|1[012]|ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค)[ /.-]+(\d{4}|\d{2})\b/)
+ let when=s.match(/\b\d{4}-\d\d-\d\d\b/)?.[0]||''
+ if(date&&!when){
+  const mth=+date[2]||'มค กพ มีค เมย พค มิย กค สค กย ตค พย ธค'.split(' ').indexOf(date[2].replaceAll('.',''))+1
+  let year=+date[3];if(year<100)year+=year>50?2500:2000
+  if(year>2400)year-=543
+  if(mth)when=[year,mth,date[1]].map(x=>String(x).padStart(2,'0')).join('-')
+ }
+ const amount=s.match(/(?:จำนวนเงิน|ยอดสุทธิ|ยอดชำระ|ยอดรวม|amount|฿)\s*[:฿]?\s*(\d+(?:\.\d{1,2})?)/i)?.[1]||s.match(/(\d+(?:\.\d{1,2})?)\s*(?:บาท|THB|฿)/i)?.[1]||s.match(/\b\d+\.\d{2}\b/)?.[0]
+ const ref=s.match(/(?:เลขที่รายการ|รหัสอ้างอิง|เลขอ้างอิง|transaction id|ref\.?)\s*[:#]?\s*([a-z0-9-]{6,})/i)?.[1]||''
+ const kind=/ใบแจ้ง|กำหนดชำระ|invoice/i.test(s)?'due':/เงินเข้า|รับเงิน|รายรับ/.test(s)?'in':/โอนระหว่าง/.test(s)?'move':'out'
+ return {when,amount,ref,kind}
+}
+async function recognizeSlip(file){
+ const base=new URL('./ocr5/',location.href).href
+ if(!window.Tesseract)await new Promise((resolve,reject)=>{
+  const script=document.createElement('script')
+  script.src=base+'tesseract.min.js';script.onload=resolve;script.onerror=reject;document.head.append(script)
+ })
+ const worker=await window.Tesseract.createWorker('tha+eng',1,{workerPath:base+'worker.min.js',workerBlobURL:false,corePath:base+'tesseract-core-lstm.wasm.js',langPath:base.slice(0,-1),cacheMethod:'none'})
+ try{return (await worker.recognize(file)).data.text}finally{await worker.terminate()}
+}
+function inboxButton(){
+ const q=d.inbox||[],due=q.filter(x=>x.due)
+ return btn('รับสลิปและบิล · รอตรวจ '+(q.length-due.length)+' · รอจ่าย '+due.length,'inbox','soft full','bills')
+}
+function inbox(){
+ const q=d.inbox||[]
+ modal('รับสลิปและใบแจ้งหนี้',input('docs','รูปหรือ PDF หลายไฟล์ · ไม่เกิน 2 MB ต่อไฟล์','file','','multiple accept="image/jpeg,image/png,image/webp,application/pdf"')+
+ '<label>ข้อความจากแชต · หนึ่งรายการต่อบรรทัด<textarea name="note" rows="3" style="width:100%;font:inherit;border-radius:12px;padding:10px" placeholder="ค่าอาหาร 65 บาท"></textarea></label><small>รูปอ่านในเครื่อง PDF แนบอย่างเดียว ตรวจยอดก่อนลงบัญชี</small>'+
+ q.map(x=>row(x.title,x.amount?fmt(cents(x.amount)):'ตรวจยอด',x.due?'รอจ่าย · '+thai(x.when):'รอตรวจ','inspect:'+x.id)).join(''),async f=>{
+  const files=[...pop.querySelector('[name=docs]').files],lines=f.note.split(/\n/).map(x=>x.trim()).filter(Boolean)
+  check(files.length+lines.length>0,'เลือกรูปหรือกรอกข้อความ')
+  const batch=[]
+  for(const file of files){
+   const proof=await attachment(file)
+   check(proof,'ไฟล์ว่าง')
+   check(![...(d.inbox||[]),...d.tx,...batch,...(d.checks||[])].some(x=>x.file?.data===proof.data),'พบไฟล์ซ้ำ · ยังไม่ได้เพิ่มชุดนี้')
+   batch.push({id:id(),file:proof,title:file.name,raw:''})
+  }
+  for(const line of lines)batch.push({id:id(),title:line.slice(0,90),raw:line,...parseSlip(line)})
+  await change(copy=>{copy.inbox=[...(copy.inbox||[]),...batch]})
+  setTimeout(inbox,0)
+ },'เพิ่มเข้าคิว')
+}
+function inspectSlip(i){
+ const x=d.inbox.find(v=>v.id===i)
+ const accounts=[['','เลือกบัญชี'],...d.accounts.map(a=>[a.id,a.title])]
+ const b=conn&&sourceBook,opts=[['out','รายจ่าย'],['in','รายรับ'],['move','โอนระหว่างบัญชี'],['due','ใบแจ้งหนี้ · รอจ่าย']]
+ for(const loan of d.debts)opts.push(['loan_'+loan.id,'ชำระ '+loan.title])
+ for(const [j,item] of (b?.bills||[]).entries())if(!item.paid)opts.push(['bill_'+j,'ติ๊กบิล · '+item.title+' '+(item.cash==null?'':fmt(item.cash))])
+ const img=x.file?.type?.startsWith('image/')
+ const preview=img?'<img alt="หลักฐาน" style="width:100%;max-height:260px;object-fit:contain" src="data:'+(['image/png','image/jpeg','image/webp'].includes(x.file.type)?x.file.type:'image/png')+';base64,'+esc(x.file.data)+'">'+btn('อ่านภาพในเครื่อง','ocr:'+i,'soft full'):''
+ modal('ตรวจรายการ',preview+(x.file?btn('ดาวน์โหลดหลักฐาน','proof:'+i,'link'):'')+
+ (x.raw?'<details><summary>ข้อความต้นฉบับ</summary><p>'+esc(x.raw)+'</p></details>':'')+
+ select('kind','ประเภทหรือบิลที่ตรงกัน',opts,x.kind)+input('title','รายละเอียด', 'text',x.title)+money('amount','ยอดบาท',x.amount||'')+
+ input('date','วันที่ทำรายการ หรือวันครบกำหนดสำหรับบิลรอจ่าย','date',x.when||'')+
+ input('ref','เลขอ้างอิง (ถ้ามี)','text',x.ref||'','maxlength="120"')+
+ select('acct','บัญชี',accounts).replace(' required','')+select('to','ปลายทางสำหรับโอน',accounts).replace(' required','')+
+ groupSelect(category({title:x.raw||x.title}))+btn('นำออกจากคิว','discard:'+i,'link red'),async f=>{
+  const n=cents(f.amount),ref=f.ref.trim().toUpperCase(),title=f.title.trim()
+  check(title,'กรอกรายละเอียด')
+  if(f.kind==='due'){
+   await change(copy=>Object.assign(copy.inbox.find(y=>y.id===i),{title,when:f.date,amount:f.amount,ref,due:true,kind:'due'}));return
+  }
+  check(f.date<=today(),'วันที่จ่ายอยู่ในอนาคต')
+  check(!ref||![...d.tx,...(d.checks||[])].some(t=>t.receiptRef===ref),'เลขอ้างอิงนี้เคยบันทึกแล้ว')
+  if(d.tx.some(t=>t.n===n&&t.date===f.date))check(confirm('พบยอดเดียวกันในวันเดียวกัน ยืนยันว่าเป็นคนละรายการ?'),'ยังไม่ได้บันทึก')
+  await change(copy=>{
+   const key=id()
+   if(f.kind.startsWith('bill_')){
+    const bill=b.bills[+f.kind.slice(5)]
+    check(!syncIssue&&bill&&!bill.paid,'ตรวจบิลและสถานะซิงก์')
+    check(confirm('ยืนยันจับคู่ '+bill.title+' '+fmt(n)+(bill.card?' · ตัดบัตรแล้ว ไม่หักเงินสด':'')),'ยกเลิกแล้ว')
+    markBill(copy,b,bill,{...f,acct:bill.card?'tracked':f.acct},key)
+    const mark=copy.checks.at(-1)
+    Object.assign(copy.tx.find(t=>t.id===key)||mark,{file:x.file,receiptRef:ref})
+   }else{
+    const loan=f.kind.startsWith('loan_')?f.kind.slice(5):null
+    copy.tx.push({id:key,kind:loan?'pay':f.kind,loan,title,n,date:f.date,receiptRef:ref,file:x.file,category:f.category,from:f.kind==='in'?null:f.acct,to:f.kind==='in'?f.acct:f.kind==='move'?f.to:null})
+   }
+   copy.inbox=copy.inbox.filter(y=>y.id!==i)
+  })
+ },'ยืนยันตามประเภทที่เลือก')
+ const form=pop.querySelector('form')
+ form.elements.kind.onchange=()=>{
+  const k=form.elements.kind.value
+  form.elements.acct.closest('label').hidden=k==='due'||!!(k.startsWith('bill_')&&b.bills[+k.slice(5)].card)
+  form.elements.to.closest('label').hidden=k!=='move'
+  form.elements.category.closest('label').hidden=k!=='out'
+  form.querySelector('[type=submit]').textContent=k==='due'?'เก็บเป็นบิลรอจ่าย':'ยืนยันลงบัญชี'
+ }
+ form.elements.kind.onchange()
+}
+
 function home(){
  const feed=card('รายการล่าสุด',records(monthList().slice(0,5)),btn('ดูทั้งหมด','list','link','next'))
  const first=forecast(d)[0]
  const shortcut=conn&&!sourceBook?btn('ตรวจสัญญาหนี้จากแอปเดิม','audit','soft full','list'):''
- return columns(hero()+actions()+assistantCard()+(sourceBook&&conn?billSummary(sourceBook,true):btn("เช็กลิสต์จ่ายบิล","bills","soft full","bills"))+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
+ return columns(hero()+actions()+inboxButton()+assistantCard()+(sourceBook&&conn?billSummary(sourceBook,true):btn("เช็กลิสต์จ่ายบิล","bills","soft full","bills"))+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
 }
 function list(){
  const tabs=[['all','ทั้งหมด'],...Object.entries(kinds).slice(0,4)]
  const items=monthList().filter(x=>filter==='all'||typeOf(x)===filter)
- return columns(stats()+actions(),card('สมุดรายการ','<div class="tabs">'+tabs.map(([k,t])=>btn(t,'filter:'+k,filter===k?'soft':'link')).join('')+'</div>'+records(items),btn('เพิ่ม','new','link','plus')))
+ return columns(stats()+actions()+inboxButton(),card('สมุดรายการ','<div class="tabs">'+tabs.map(([k,t])=>btn(t,'filter:'+k,filter===k?'soft':'link')).join('')+'</div>'+records(items),btn('เพิ่ม','new','link','plus')))
 }
 function bank(){
  const rules=d.rules.map(r=>row(r.title,fmt(r.n),r.enabled?'ครั้งถัดไป '+thai(r.next):'หยุดแล้ว','toggle:'+r.id,marker('rule'))).join('')
@@ -779,6 +878,26 @@ function route(act){
  case 'filter':view='list';filter=i;break
  case 'cat':return modal(cats[i],records(monthList().filter(x=>x.kind==='out'&&category(x)===cats[i])))
  case 'point':return point(+i)
+ case 'markproof':{
+  const file=d.checks.find(x=>x.cycle===billBook().cycle&&x.bill===i).file
+  return download(new Blob([un64(file.data)],{type:file.type}),file.name)
+ }
+ case 'inbox':return inbox()
+ case 'inspect':return inspectSlip(i)
+ case 'proof':{
+  const file=d.inbox.find(x=>x.id===i).file
+  return download(new Blob([un64(file.data)],{type:file.type}),file.name)
+ }
+ case 'discard':if(confirm('นำเอกสารออกจากคิว?'))return run(async()=>{await change(copy=>copy.inbox=copy.inbox.filter(x=>x.id!==i));render();inbox()});return
+ case 'ocr':return run(async()=>{
+  const x=d.inbox.find(y=>y.id===i)
+  toast('กำลังอ่านภาพ · ครั้งแรกต้องโหลดภาษา')
+  let raw
+  try{raw=await recognizeSlip(new Blob([un64(x.file.data)],{type:x.file.type}))}catch{throw Error('อ่านภาพไม่ได้ ตรวจอินเทอร์เน็ตหรือกรอกเอง')}
+  check(raw.trim(),'ไม่พบข้อความ กรอกเองได้')
+  await change(copy=>Object.assign(copy.inbox.find(y=>y.id===i),{raw,...parseSlip(raw)}))
+  inspectSlip(i)
+ })
  case 'coach':return coach()
  case 'priorities':return priorities()
  case 'trial':return trial()
