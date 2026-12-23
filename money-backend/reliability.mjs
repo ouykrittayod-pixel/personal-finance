@@ -29,7 +29,7 @@ assert.equal(calls,1)
 assert.equal(all['fin/accounts'].ver,2)
 console.log('Money reliability checks passed')
 
-const page=fs.readFileSync(new URL('../public/money/index.html',import.meta.url),'utf8')
+const page=fs.readFileSync(new URL('../public/money/legacy.html',import.meta.url),'utf8')
 for (const [,script] of page.matchAll(/<script>([^]*?)<\/script>/g)) new vm.Script(script)
 const calc=vm.createContext({})
 vm.runInContext(page.slice(page.indexOf('function scenarioPath('),page.indexOf('function moneyTools(')),calc)
