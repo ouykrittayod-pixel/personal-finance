@@ -212,7 +212,7 @@ function institution(a){
 }
 function accounts(short=false){
  const items=short?d.accounts.slice(0,4):d.accounts
- return card('บัญชีของฉัน',items.map(a=>row(a.title,fmt(balance(d,a.id)),a.type,'account:'+a.id,institution(a))).join('')+(d.accounts.length>items.length?btn('ดูทั้งหมด '+d.accounts.length+' บัญชี','bank','link'):'')+(!items.length?'<p>เพิ่มบัญชีแรกเพื่อเริ่มบันทึกรายการ</p>':''),btn('เพิ่ม','account','link','plus'))
+ return (short?'':snapshotPanel(d.snapshots?.at(-1),'bank'))+card('บัญชีของฉัน',items.map(a=>row(a.title,fmt(balance(d,a.id)),a.type,'account:'+a.id,institution(a))).join('')+(d.accounts.length>items.length?btn('ดูทั้งหมด '+d.accounts.length+' บัญชี','bank','link'):'')+(!items.length?'<p>เพิ่มบัญชีแรกเพื่อเริ่มบันทึกรายการ</p>':''),btn('เพิ่ม','account','link','plus'))
 }
 function actions(){
  return '<div class="actions">'+['in','out','move','rule'].map(k=>btn(k==='rule'?'ประจำ':kinds[k],k,'quick '+k,k)).join('')+'</div>'
@@ -243,7 +243,7 @@ function billSummary(book,compact=false){
 }
 function bills(){
  const pending=(d.inbox||[]).filter(x=>x.due)
- const incoming=inboxButton()+(pending.length?card('ใบแจ้งหนี้รอจ่าย',pending.map(x=>row(x.title,fmt(cents(x.amount)),thai(x.when),'inspect:'+x.id)).join('')+'<small>แยกจากงบและบิลเดิม เลือกประเภทชำระเมื่อจ่ายจริง</small>'):'')
+ const incoming=inboxButton()+snapshotPanel(d.snapshots?.at(-1),'bills')+(pending.length?card('ใบแจ้งหนี้รอจ่าย',pending.map(x=>row(x.title,fmt(cents(x.amount)),thai(x.when),'inspect:'+x.id)).join('')+'<small>แยกจากงบและบิลเดิม เลือกประเภทชำระเมื่อจ่ายจริง</small>'):'')
  const book=billBook()
  if(!book)return columns(incoming+card('เช็กลิสต์จ่ายบิล','<p>เชื่อมและซิงก์ชีตเพื่อโหลดรายการเดิม</p>'+btn(conn?'โหลดบิล':'เชื่อมชีต',conn?'sync':'cloud','solid full')),'')
  const controls='<div class="between">'+btn('ก่อนหน้า','billprev','soft','prev')+btn('รอบปัจจุบัน','billnow','link')+btn('ถัดไป','billnext','soft','next')+'</div>'
@@ -422,13 +422,49 @@ function statementPlan(book,data,map){
  validate({...book,tx:book.tx.concat(add,possible)})
  return {add,possible,skipped}
 }
+function reviewSnapshot(s){
+ check(s&&/^\d{4}-\d\d-\d\d$/.test(s.date)&&typeof s.note==='string'&&Array.isArray(s.accounts)&&s.accounts.length<=100&&Array.isArray(s.debts)&&s.debts.length<=100&&Array.isArray(s.bills)&&s.bills.length<=500,'ข้อมูลชุดรวมไม่ครบ')
+ for(const a of s.accounts)check(typeof a.title==='string'&&typeof a.match==='string'&&(a.n===null||Number.isSafeInteger(a.n)))
+ for(const pair of s.debts)check(Array.isArray(pair)&&pair.length===2&&pair.every(x=>typeof x==='string'))
+ for(const [i,date,n] of s.bills)check(Number.isInteger(i)&&!!s.debts[i]&&/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isSafeInteger(n)&&n>0)
+ return {date:s.date,accounts:s.accounts,debts:s.debts,bills:s.bills,note:s.note}
+}
+function snapshotPanel(s,part){
+ if(!s||hidden)return ''
+ const money=n=>hidden?'••••':fmt(n)
+ const rows=part==='bank'?s.accounts.map(a=>row(a.title,a.n===null?'รอตรวจ':money(a.n),'')).join('')+'<p>'+esc(s.note)+'</p>':part==='debt'?s.debts.map(([name,info])=>'<details><summary>'+esc(name)+'</summary><p>'+esc(info)+'</p></details>').join(''):s.bills.map(([i,date,n])=>row(s.debts[i][0],money(n),thai(date))).join('')
+ return card(({bank:'ยอดที่แจ้ง',debt:'รายละเอียดหนี้จากเอกสาร',bills:'กำหนดชำระจากเอกสาร'})[part]+' · '+thai(s.date),'<small>ข้อมูลอ้างอิง ณ วันนำมารวม แยกจากยอดสดและเช็กลิสต์เดิม ยังไม่ได้ตรวจการชำระภายหลัง</small>'+rows)
+}
+function snapshotControls(s){
+ return '<p>'+s.accounts.length+' บัญชี · '+s.debts.length+' รายการหนี้ · '+s.bills.length+' งวด</p><small>บันทึกข้อมูลอ้างอิงในบัญชี หนี้สิน และบิล โดยไม่เพิ่มสัญญาซ้ำ เลือกเฉพาะบัญชีที่ต้องการปรับยอดตั้งต้นตามวันที่ระบุ</small>'+s.accounts.map((a,i)=>{
+ const hits=d.accounts.filter(x=>a.match&&x.type!=='บัตรเครดิต'&&x.title.toLowerCase().replace(/\s/g,'').includes(a.match.toLowerCase()))
+ const target=hits.length===1?hits[0]:null
+ if(a.n===null||!target)return '<p>'+esc(a.title)+' · '+(a.n===null?'รอยืนยัน':fmt(a.n)+' · เก็บอ้างอิง')+'</p>'
+ const diff=a.n-balance(d,target.id)
+ return '<label>'+(!diff?'':('<input style="width:auto" type="checkbox" name="adjust'+i+'" value="'+esc(target.id)+'"> '))+esc(target.title)+' '+fmt(balance(d,target.id))+' → '+fmt(a.n)+'</label>'
+ }).join('')+'<p>'+esc(s.note)+'</p><details><summary>ตรวจหนี้และงวดชำระ</summary>'+snapshotPanel(s,'debt')+snapshotPanel(s,'bills')+'</details>'
+}
+function applySnapshot(book,s,values){
+ book.snapshots=book.snapshots||[]
+ check(!book.snapshots.some(x=>x.date===s.date),'นำเข้าชุดวันที่นี้แล้ว')
+ const used=new Set()
+ s.accounts.forEach((a,i)=>{
+  const key=values['adjust'+i]
+  if(!key)return
+  const target=book.accounts.find(x=>x.id===key)
+  check(target&&!used.has(key)&&a.n!==null&&target.type!=='บัตรเครดิต','ตรวจบัญชีอีกครั้ง')
+  used.add(key)
+  target.open+=a.n-balance(book,key)
+ })
+ book.snapshots.push(s)
+}
 function statementImport(){
  const version=stored.packet._w
- let plan=null
- modal('นำเข้าประวัติ KBank',input('batch','ไฟล์จาก ChatGPT (.json)','file','','required accept=".json,application/json"')+'<div id="stmtReview"></div>',async()=>{
-  check(plan?.add.length&&version===stored.packet._w,'เปิดไฟล์อีกครั้งเพื่อตรวจข้อมูลล่าสุด')
-  await change(book=>book.tx.push(...plan.add))
- },'เพิ่มประวัติที่ไม่ซ้ำ')
+ let plan=null,snapshot=null
+ modal('นำเข้าข้อมูลจาก ChatGPT',input('batch','ไฟล์จาก ChatGPT (.json)','file','','required accept=".json,application/json"')+'<div id="stmtReview"></div>',async values=>{
+  check(plan&&(plan.add.length||snapshot)&&version===stored.packet._w,'เปิดไฟล์อีกครั้งเพื่อตรวจข้อมูลล่าสุด')
+  await change(book=>{book.tx.push(...plan.add);if(snapshot)applySnapshot(book,snapshot,values)})
+ },'ยืนยันนำเข้า')
  const field=pop.querySelector('[name=batch]'),review=$('#stmtReview'),submit=pop.querySelector('[type=submit]')
  submit.disabled=true
  field.onchange=async()=>{
@@ -439,19 +475,27 @@ function statementImport(){
    check(file.size<4000000,'ไฟล์ใหญ่เกินไป')
    const data=JSON.parse(await file.text())
    if(field.files[0]!==file)return
+   snapshot=null
+   let previous=false
+   if(data.format==='money-bundle-1'){
+    snapshot=reviewSnapshot(data.snapshot);data.format='money-history-1'
+    if(d.snapshots?.some(x=>x.date===snapshot.date)){previous=true;snapshot=null}
+   }
+   if(field.files[0]!==file)return
    check(Array.isArray(data.rows),'ไฟล์ไม่ถูกต้อง')
    const codes=[...new Set(data.rows.flatMap(r=>[r.src,r.dst]).filter(Boolean))]
    check(codes.length>0&&codes.length<=20&&codes.every(c=>typeof c==='string'&&/^\d{4}$/.test(c)),'ตรวจเลขบัญชี')
    review.innerHTML=codes.map(c=>'<label>บัญชี x'+c+'<select required><option value="">เลือกบัญชี</option>'+d.accounts.map(a=>'<option value="'+esc(a.id)+'" '+(a.title.includes(c)?'selected':'')+'>'+esc(a.title)+'</option>').join('')+'</select></label>').join('')+'<div class="summaryImport"></div>'
    const summary=review.lastElementChild
-   review.onchange=()=>{
+   review.onchange=e=>{
+    if(e?.target?.type==='checkbox')return
     plan=null;submit.disabled=true
     try{
      const ids=Array.from(review.querySelectorAll('select'),e=>e.value)
      check(ids.every(Boolean)&&new Set(ids).size===codes.length,'เลือกบัญชีให้ครบและไม่ซ้ำกัน')
      plan=statementPlan(d,data,new Map(codes.map((c,i)=>[c,ids[i]])))
-     summary.innerHTML='<p>เพิ่ม '+plan.add.length+' รายการ · มีแล้ว '+plan.skipped+' · ข้ามที่อาจซ้ำ '+plan.possible.length+'</p><small>เพิ่มเฉพาะประวัติ มีผลกับรายงาน ยอดเงินปัจจุบันคงเดิม โปรดตรวจบัญชีก่อนยืนยัน</small>'+[[plan.possible,'ข้ามเพราะวันและยอดตรงกัน'],[plan.add,'รายการที่จะเพิ่ม']].map(([rows,label])=>'<details><summary>'+label+'</summary>'+rows.map(t=>'<p>'+esc(t.date+' '+t.title)+' · '+fmt(t.n)+'</p>').join('')+'</details>').join('')
-     submit.disabled=!plan.add.length
+     summary.innerHTML=(snapshot?snapshotControls(snapshot):previous?'<p>มีข้อมูลอ้างอิงชุดนี้แล้ว</p>':'')+'<p>เพิ่ม '+plan.add.length+' รายการ · มีแล้ว '+plan.skipped+' · ข้ามที่อาจซ้ำ '+plan.possible.length+'</p><small>ประวัติมีผลกับรายงาน ปรับยอดเฉพาะบัญชีที่ติ๊กไว้ โปรดตรวจบัญชีก่อนยืนยัน</small>'+[[plan.possible,'ข้ามเพราะวันและยอดตรงกัน'],[plan.add,'รายการที่จะเพิ่ม']].map(([rows,label])=>'<details><summary>'+label+'</summary>'+rows.map(t=>'<p>'+esc(t.date+' '+t.title)+' · '+fmt(t.n)+'</p>').join('')+'</details>').join('')
+     submit.disabled=!plan.add.length&&!snapshot
     }catch(e){summary.textContent=e.message}
    }
    review.onchange()
@@ -460,7 +504,7 @@ function statementImport(){
 }
 function inboxButton(){
  const q=d.inbox||[],due=q.filter(x=>x.due)
- return btn('รับสลิปและบิล · รอตรวจ '+(q.length-due.length)+' · รอจ่าย '+due.length,'inbox','soft full','bills')+btn('นำเข้าประวัติ KBank','statement','soft full','save')
+ return btn('รับสลิปและบิล · รอตรวจ '+(q.length-due.length)+' · รอจ่าย '+due.length,'inbox','soft full','bills')+btn('นำเข้าข้อมูลจาก ChatGPT','statement','soft full','save')
 }
 function inbox(){
  const q=d.inbox||[]
@@ -552,7 +596,7 @@ function debts(){
   const x=accrue(d,l),pct=Math.floor(100*(l.n-x.n)/l.n)
   return `<button class="loan" data-act="detail:${l.id}"><span class="between"><strong>${esc(l.title)}</strong><b>${fmt(x.n+x.owed)}</b></span><progress max="100" value="${pct}"></progress><small>คืนเงินต้น ${pct}% · ${x.r}% ต่อปี · ทุกวันที่ ${l.day}</small></button>`
  }).join('')
- return columns(debtPanel(true)+btn('ดูสัญญาเดิมจากชีต','portfolio','soft full','list')+card('ยอดหนี้ในสมุดนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
+ return columns(snapshotPanel(d.snapshots?.at(-1),'debt')+debtPanel(true)+btn('ดูสัญญาเดิมจากชีต','portfolio','soft full','list')+card('ยอดหนี้ในสมุดนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
 }
 function detail(l){
  const x=accrue(d,l),pct=Math.round(100*(l.n-x.n)/l.n)
