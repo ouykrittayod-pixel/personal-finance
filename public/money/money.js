@@ -1,4 +1,4 @@
-import {today,day,shift,sum,fresh,check,balance,accrue,repeat,validate,position,forecast,id,b64,un64,salt,derive,seal,decrypt,credentials,read,transmit,disk} from './ledger.js'
+import {today,day,shift,sum,fresh,check,balance,accrue,repeat,validate,position,forecast,id,b64,un64,salt,derive,seal,decrypt,credentials,read,transmit,disk,reconcile} from './ledger.js'
 import {download,excel,printTables} from './reports.js'
 const $=s=>document.querySelector(s),pop=$('dialog'),main=$('main'),fmt=(n)=> (n<0?'−':'')+'฿'+(Math.abs(n)/100).toLocaleString('en-US',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -71,6 +71,7 @@ async function change(fn){
 }
 const dirty=()=>stored.packet._w!==stored.base
 async function sync(){
+ syncIssue=true
  if(dirty()){
   await transmit(conn,stored.packet,stored.base)
   await accept(stored.packet,d,stored.packet._w)
@@ -79,6 +80,7 @@ async function sync(){
   check(packet,'ไม่พบสมุดบนชีต ข้อมูลในเครื่องยังอยู่')
   if(packet._w!==stored.base)await accept(packet,await decrypt(packet,key),packet._w)
  }
+ syncIssue=false
 }
 async function refresh(){
  if(!d||busy||pop.open||document.hidden)return
@@ -184,7 +186,8 @@ function stats(){
  return card('สรุป'+thai(m,true),`<div class="stats">${[['รับ',a,'in'],['จ่าย',b,'out'],['ชำระหนี้',c,'pay']].map(([t,v,k])=>`<button data-act="filter:${k}"><small>${icon(k)}${t}</small><b>${fmt(v)}</b></button>`).join('')}</div><div class="between divider"><small>สุทธิ · ไม่รวมโอน</small><strong>${fmt(a-b-c)}</strong></div>`)
 }
 const columns=(l,r)=>'<div class="columns"><div class="stack">'+l+'</div><div class="stack">'+r+'</div></div>'
-const status=()=>!conn?'เก็บในเครื่อง':dirty()?'รอซิงก์':navigator.onLine?'บันทึกบนชีตแล้ว':'ออฟไลน์'
+let syncIssue=false,comparison
+const status=()=>!conn?'เก็บในเครื่อง':dirty()?'รอซิงก์':syncIssue?'ตรวจซิงก์อีกครั้ง':navigator.onLine?'บันทึกบนชีตแล้ว':'ออฟไลน์'
 function hero(){
  const first=forecast(d)[0],cash=position(d).cash,held=first.spent+first.paid,free=cash-held
  const show=n=>hidden?'••••':fmt(n)
@@ -210,7 +213,7 @@ function debts(){
   const x=accrue(d,l),pct=Math.floor(100*(l.n-x.n)/l.n)
   return `<button class="loan" data-act="detail:${l.id}"><span class="between"><strong>${esc(l.title)}</strong><b>${fmt(x.n+x.owed)}</b></span><progress max="100" value="${pct}"></progress><small>คืนเงินต้น ${pct}% · ${x.r}% ต่อปี · ทุกวันที่ ${l.day}</small></button>`
  }).join('')
- return columns(card('ยอดหนี้วันนี้','<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
+ return columns((conn?btn('ตรวจสัญญาจากแอปเดิม','audit','soft full','list'):'')+card('ยอดหนี้วันนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
 }
 function detail(l){
  const x=accrue(d,l),pct=Math.round(100*(l.n-x.n)/l.n)
@@ -244,8 +247,40 @@ function projection(){
 function chart(){
  return columns(snapshot()+categories(),projection()+card('รายงาน '+thai(m,true),'<div class="pair">'+btn('Excel','excel','soft','save')+btn('พิมพ์ / PDF','pdf','soft','save')+'</div><small>รายงานไม่เข้ารหัส เก็บในที่ส่วนตัว</small>'))
 }
+const models={monthly_interest:'สินเชื่อดอกเบี้ยรายเดือน',schedule:'ตารางผ่อนเฉพาะสัญญา',revolving:'วงเงินหมุนเวียน',installment:'ผ่อนสินค้า',statement:'ใบแจ้งยอด',frozen:'หนี้หยุดดอก',limit:'วงเงิน'}
+async function audit(){
+ check(conn&&navigator.onLine,'เชื่อมชีตและเปิดอินเทอร์เน็ตก่อน')
+ check(!dirty(),'กรุณาซิงก์รายการที่ค้างก่อนตรวจ')
+ const {packet,docs}=await read(conn)
+ check(packet?._w===stored.packet._w,'ข้อมูลคนละรุ่น กดซิงก์ก่อนตรวจ')
+ comparison=reconcile(d,docs)
+ const {contracts,balances,hasAccounts,hasDebts,matched,missing,skipped,unmatched}=comparison
+ const accountRows=balances.map(x=>row(x.title,Number.isSafeInteger(x.open)?fmt(x.open):'ตรวจยอดเดิม',!x.match?'ไม่พบชื่อในสมุด':x.open===x.match.open?'ยอดตั้งต้นตรงกัน':'ยอดตั้งต้นในสมุด '+fmt(x.match.open))).join('')
+ const debtRows=contracts.map((x,i)=>row(x.title,x.linked?'จับคู่แล้ว':x.same?'ชื่อใกล้เคียง':'ตรวจสอบ',models[x.model]||'สัญญาเดิม','review:'+i)).join('')
+ modal('ตรวจเทียบข้อมูลเดิม','<p>เทียบกับข้อมูลแอปเดิมล่าสุด ไม่เปลี่ยนยอดอัตโนมัติ</p>'+head('หนี้เดิม · '+(hasDebts?contracts.length:'ไม่พบข้อมูล'))+debtRows+
+ '<p>แตะสัญญาเพื่อจับคู่หรือบันทึกยอดคงเหลือตามใบแจ้งล่าสุด</p>'+head('ประวัติที่นำเข้า')+row('ตรงกัน',matched+' รายการ')+row('พบเฉพาะฝั่งเดิม',missing+' รายการ')+row('พบเฉพาะประวัติในสมุด',unmatched+' รายการ')+row('วันที่หรือยอดใช้ไม่ได้',skipped+' รายการ')+
+ '<small>ตรวจวันที่ ประเภท ชื่อ และยอด รวมรายการซ้ำ ไม่รวมบิลและไฟล์แนบ</small>'+head('บัญชีเดิม · '+(hasAccounts?balances.length:'ไม่พบข้อมูล'))+'<p>ตัวเลขขวาคือยอดแอปเดิม เทียบกับยอดตั้งต้นของชื่อเดียวกัน ยอดอาจต่างหากมีการแก้ไขภายหลัง</p>'+accountRows)
+}
+function reviewDebt(source){
+ check(source?.ref,'สัญญานี้ไม่มีรหัสอ้างอิง')
+ const existing=[...d.debts,...d.accounts.filter(a=>a.type==='บัตรเครดิต')]
+ const candidates=existing.filter(a=>!a.sourceDebt||a.sourceDebt===source.ref)
+ const body='<p>'+esc(models[source.model]||'สัญญาเดิม')+'</p><p>จับคู่เพื่อระบุว่ามีหนี้นี้ในสมุดแล้ว ไม่บวกยอด ไม่เปลี่ยนดอกเบี้ย และไม่บันทึกการชำระซ้ำ</p>'
+ const add=source.linked?'':btn('ตั้งต้นจากยอดที่ตรวจแล้ว','adopt:'+comparison.contracts.indexOf(source),'soft full')+'<small>ใช้เฉพาะสัญญาที่คิดดอกจากเงินต้นคงเหลือรายวันฐาน 365 วัน หากเป็นบัตรเครดิตให้เพิ่มบัญชีบัตรแล้วจับคู่แทน</small>'
+ const opts=[['', 'เลือกสัญญาหรือบัตร'],...candidates.map(a=>[a.id,a.title])]
+ if(source.linked)opts.push(['unlink','ยกเลิกการจับคู่'])
+ modal(source.title,body+add+(candidates.length?select('target','รายการในสมุด',opts,source.linked?.id||''):'<p>ยังไม่มีรายการให้จับคู่</p>'),candidates.length?f=>change(copy=>{
+  const list=[...copy.debts,...copy.accounts]
+  for(const x of list)if(x.sourceDebt===source.ref)delete x.sourceDebt
+  if(f.target!=='unlink'){
+   const target=list.find(x=>x.id===f.target)
+   check(target&&!target.sourceDebt,'รายการนี้จับคู่แล้ว')
+   target.sourceDebt=source.ref
+  }
+ }):null,'ยืนยันการจับคู่')
+}
 function cloud(){
- return columns(card('Google Sheets','<p class="label">'+status()+'</p>'+(conn?btn('ซิงก์ตอนนี้','sync','solid full','cloud')+btn('ตรวจเวอร์ชันบนชีต','pull','soft full')+btn('หยุดซิงก์เครื่องนี้','disconnect','link'):btn('เชื่อมสมุดจากชีต','connect','solid full','cloud'))+'<p>เมื่อออนไลน์ แอปซิงก์หลังบันทึกและเมื่อกลับเข้ามาใช้ หากสองเครื่องแก้ไขพร้อมกัน ให้สำรองก่อนรับจากชีต</p>'+legacy),card('สำรองข้อมูล',btn('ดาวน์โหลดไฟล์เข้ารหัส','backup','soft full','save')+btn('กู้คืนจากไฟล์','restore','link')+'<small>สูงสุด 16 MB รวมไฟล์แนบ ไม่รวมรหัสเชื่อมเครื่อง เก็บรหัสผ่านแยกจากไฟล์</small>')+card('ติดตั้งบนอุปกรณ์',btn('วิธีติดตั้งและออฟไลน์','install','link','plus')))
+ return columns(card('Google Sheets','<p class="label">'+status()+'</p><small>รุ่นข้อมูลเครื่องนี้ '+esc(String(stored.packet._w||'ไม่พบรหัส').slice(0,8))+' · หลังซิงก์ ให้เทียบรหัสนี้ทั้งสองเครื่อง</small>'+(conn?btn('ซิงก์ตอนนี้','sync','solid full','cloud')+btn('ตรวจข้อมูลเดิมและสัญญาหนี้','audit','soft full','list')+btn('ตรวจเวอร์ชันบนชีต','pull','soft full')+btn('หยุดซิงก์เครื่องนี้','disconnect','link'):btn('เชื่อมสมุดจากชีต','connect','solid full','cloud'))+'<p>เมื่อออนไลน์ แอปซิงก์หลังบันทึกและเมื่อกลับเข้ามาใช้ หากสองเครื่องแก้ไขพร้อมกัน ให้สำรองก่อนรับจากชีต</p>'+legacy),card('สำรองข้อมูล',btn('ดาวน์โหลดไฟล์เข้ารหัส','backup','soft full','save')+btn('กู้คืนจากไฟล์','restore','link')+'<small>สูงสุด 16 MB รวมไฟล์แนบ ไม่รวมรหัสเชื่อมเครื่อง เก็บรหัสผ่านแยกจากไฟล์</small>')+card('ติดตั้งบนอุปกรณ์',btn('วิธีติดตั้งและออฟไลน์','install','link','plus')))
 }
 function render(){
  if(!d)return
@@ -292,8 +327,8 @@ function transaction(k,l){
   if(!rule){m=f.date.slice(0,7);filter='all'}
  })
 }
-function editLoan(l){
- modal(l?'แก้สัญญา':'เพิ่มสินเชื่อ',input('title','ชื่อสัญญา','text',l?.title)+(l?row('เงินต้นตั้งต้น',fmt(l.n),thai(l.start)):money('n','ต้นคงเหลือ')+input('start','วันที่ตั้งต้น','date',today(),'required min="1900-01-01" max="'+today()+'"'))+money('payment','ค่างวด',l?l.payment/100:'')+input('day','ครบกำหนดวันที่','number',l?.day||1,'required min="1" max="31"')+input('rate','ดอกเบี้ยแรกต่อปี (%)','number',l?.rate||0,'required min="0" max="100" step=".0001"')+'<label>วันที่เปลี่ยนอัตราและ % ต่อปี<textarea name="steps" rows="3" placeholder="2027-01-01 3.25">'+esc(l?.steps.map(x=>x.date+' '+x.rate).join('\n'))+'</textarea></label><small>ปี ค.ศ. หนึ่งช่วงต่อบรรทัด ดอกลดต้นลดดอกรายวันฐาน 365 ตัดดอกค้างก่อน ไม่มีค่าธรรมเนียม</small>',f=>change(copy=>{
+function editLoan(l,source){
+ modal(l?'แก้สัญญา':'เพิ่มสินเชื่อ',input('title','ชื่อสัญญา','text',l?.title||source?.title)+(l?row('เงินต้นตั้งต้น',fmt(l.n),thai(l.start)):money('n','ต้นคงเหลือ')+input('start','วันที่ตั้งต้น','date',today(),'required min="1900-01-01" max="'+today()+'"'))+money('payment','ค่างวด',l?l.payment/100:'')+input('day','ครบกำหนดวันที่','number',l?.day||1,'required min="1" max="31"')+input('rate','ดอกเบี้ยแรกต่อปี (%)','number',l?.rate||0,'required min="0" max="100" step=".0001"')+'<label>วันที่เปลี่ยนอัตราและ % ต่อปี<textarea name="steps" rows="3" placeholder="2027-01-01 3.25">'+esc(l?.steps.map(x=>x.date+' '+x.rate).join('\n'))+'</textarea></label><small>ปี ค.ศ. หนึ่งช่วงต่อบรรทัด ดอกลดต้นลดดอกรายวันฐาน 365 ตัดดอกค้างก่อน ไม่มีค่าธรรมเนียม</small>',f=>change(copy=>{
   const start=l?.start||f.start
   let prev=start
   const steps=f.steps.trim()?f.steps.trim().split(/\n/).map(s=>{
@@ -303,6 +338,10 @@ function editLoan(l){
   }):[]
   const item={id:l?.id||id(),title:f.title.trim(),start,n:l?.n||cents(f.n),payment:cents(f.payment),day:+f.day,rate:+f.rate,steps}
   check(item.title,'ใส่ชื่อสัญญา')
+  if(source){
+   check(![...copy.accounts,...copy.debts].some(x=>x.sourceDebt===source.ref||x.title===item.title),'มีชื่อนี้แล้ว ให้จับคู่กับรายการที่มีอยู่')
+   item.sourceDebt=source.ref
+  }
   if(l)Object.assign(copy.debts.find(x=>x.id===l.id),item);else copy.debts.push(item)
  }))
 }
@@ -363,8 +402,11 @@ function route(act){
  case 'restore':return restore()
  case 'backup':return download(new Blob([JSON.stringify(stored.packet)],{type:'application/json'}),'money-'+today()+'.json')
  case 'pull':case 'connect':return connect(k==='pull')
- case 'sync':return run(async()=>{await sync();render();toast('ซิงก์แล้ว')})
+ case 'sync':return run(async()=>{try{await sync();toast('ซิงก์แล้ว')}finally{render()}})
  case 'disconnect':if(confirm('หยุดซิงก์โดยเก็บสมุดในเครื่องและบนชีตไว้?'))return run(async()=>{await accept(stored.packet,d,null,null);render()});return
+ case 'audit':return run(audit)
+ case 'review':return reviewDebt(comparison.contracts[+i])
+ case 'adopt':return editLoan(null,comparison.contracts[+i])
  case 'settings':return settings()
  case 'prev':if(m>'1900-01')m=shift(m,-1);break
  case 'next':if(m<ym())m=shift(m,1);break

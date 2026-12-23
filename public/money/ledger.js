@@ -24,12 +24,33 @@ export function accrue(d,l,end=today()){
  }
  return {n,owed,r,rows}
 }
+function validDate(s){
+ return typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&s>='1900-01-01'&&s<='9998-12-31'&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
+}
 export function validate(d){
  check(d?.v===1&&['accounts','debts','rules','tx'].every(k=>Array.isArray(d[k])),'ไม่ใช่สมุดบัญชีรุ่นที่รองรับ')
  for(const list of [d.accounts,d.debts,d.rules,d.tx])check(list.every(x=>/^[\w-]+$/.test(x.id))&&new Set(list.map(x=>x.id)).size===list.length,'พบรายการซ้ำหรือรหัสผิดรูปแบบ')
  for(const a of d.accounts)check(Number.isSafeInteger(a.open))
  for(const x of [...d.rules,...d.tx])check(Number.isSafeInteger(x.n)&&x.n>0&&(!x.from||x.from!==x.to)&&[x.from,x.to].every(k=>!k||d.accounts.some(a=>a.id===k)),'ตรวจจำนวนเงินและบัญชีอีกครั้ง')
- for(const l of d.debts)accrue(d,l)
+ const hasDay=n=>Number.isInteger(n)&&n>=1&&n<=31
+ const validRate=n=>Number.isFinite(n)&&n>=0&&n<=100
+ for(const l of d.debts){
+  check(typeof l.title==='string'&&validDate(l.start)&&hasDay(l.day)&&validRate(l.rate)&&Number.isSafeInteger(l.n)&&l.n>0&&Number.isSafeInteger(l.payment)&&l.payment>0&&Array.isArray(l.steps),'รายละเอียดหนี้ไม่ครบ')
+  let prev=l.start
+  for(const step of l.steps){
+   check(validDate(step.date)&&step.date>prev&&validRate(step.rate),'ตรวจช่วงอัตราดอกเบี้ย')
+   prev=step.date
+  }
+  accrue(d,l)
+ }
+ for(const t of d.tx){
+  check(typeof t.title==='string'&&validDate(t.date)&&['in','out','move','pay','legacy'].includes(t.kind),'พบวันที่หรือประเภทรายการไม่ถูกต้อง')
+  if(t.history){check(!t.loan,'ตรวจประวัติหนี้');continue}
+  check(t.kind==='in'?t.to&&!t.from:t.kind==='move'?t.from&&t.to:t.from&&!t.to,'ตรวจบัญชีต้นทางและปลายทาง')
+  check(t.kind==='pay'?d.debts.some(l=>l.id===t.loan):!t.loan,'รายการชำระไม่มีสัญญาที่ตรงกัน')
+ }
+ for(const r of d.rules)check(hasDay(r.day)&&validDate(r.next)&&['in','out'].includes(r.kind),'ตรวจรายการประจำ')
+ for(const k of ['assets','otherDebt','otherPay','extraIncome','spending'])if(d.plan?.[k]!=null)check(Number.isSafeInteger(d.plan[k])&&d.plan[k]>=0,'ตรวจตัวเลขในแผน')
  return d
 }
 export function repeat(d,end=today()){
@@ -162,3 +183,41 @@ export function disk(next,stamp){
  })
 }
 
+
+// Compare like-for-like values; imported history never changes an opening balance.
+export function reconcile(d,docs){
+ const data=key=>docs['fin/'+key]?.data
+ const accounts=data('accounts')?.items,debts=data('debts')?.items,patch=data('config')?.debtPatch||{}
+ const norm=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ')
+ const used=new Set()
+ const balances=(accounts||[]).map(a=>{
+  const candidates=d.accounts.filter(b=>norm(b.title)===norm(a.name)&&!used.has(b.id))
+  const open=Math.round(Number(a.amount)*100),match=candidates.find(b=>b.open===open)||candidates[0]
+  if(match)used.add(match.id)
+  return {title:a.name,open,match}
+ })
+ const contracts=(debts||[]).map(raw=>{
+  const l={...raw,...patch[raw.id]},ref=String(raw.id||'')
+  const linked=ref&&[...d.debts,...d.accounts].find(x=>x.sourceDebt===ref)
+  const same=[...d.debts,...d.accounts].find(x=>norm(x.title)===norm(l.name))
+  return {ref,title:String(l.name||l.lender||'สัญญาเดิม'),model:l.model,linked,same}
+ })
+ const signature=x=>JSON.stringify([x.date,x.kind,x.n,norm(x.title)])
+ const counts=new Map()
+ for(const t of d.tx.filter(x=>x.history)){
+  const key=signature(t);counts.set(key,(counts.get(key)||0)+1)
+ }
+ let matched=0,missing=0,skipped=0
+ for(const [path,doc] of Object.entries(docs)){
+  if(!path.startsWith('cycles/'))continue
+  for(const [field,kind] of Object.entries({spend:'out',extra:'in',transfers:'move',loans:'legacy',moves:'legacy'})){
+   for(const x of doc.data[field]||[]){
+    const n=Math.round(Number(x.amount)*100)
+    if(!validDate(x.date)||!Number.isSafeInteger(n)||n<=0){skipped++;continue}
+    const key=signature({date:x.date,kind,n,title:x.name||x.note||x.what||x.cat||kind})
+    if(counts.get(key)){matched++;counts.set(key,counts.get(key)-1)}else missing++
+   }
+  }
+ }
+ return {balances,contracts,hasAccounts:Array.isArray(accounts),hasDebts:Array.isArray(debts),matched,missing,skipped,unmatched:sum([...counts.values()],n=>n)}
+}

@@ -1,4 +1,4 @@
-const CACHE='money-shell-gh45-1'
+const CACHE='money-shell-gh5-1'
 const pages=['./','index.html','legacy.html','money.css','money.js','ledger.js','reports.js','manifest.webmanifest','wallet.png','icon-192.png','icon-512.png']
 const assets=pages.map(p=>new URL(p,self.registration.scope).href)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
