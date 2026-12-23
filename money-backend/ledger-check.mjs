@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
+import { portfolioAt, simulatePayoff, fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
 const d=fresh()
 d.accounts=[{id:'a',title:'bank',open:100000},{id:'b',open:0,title:'card',type:'บัตรเครดิต'}]
 d.tx=[{id:'1',title:'transfer',kind:'move',date:'2024-01-01',n:30000,from:'a',to:'b'}]
@@ -99,4 +99,23 @@ for(const path of ['','legacy.html','money.js','ledger.js','money.css','wallet.p
 for(const url of ['https://script.google.com/macros/s/example/exec',scope+'?secret=example']){
  listeners.fetch({request:new Request(url),respondWith:()=>assert.fail('unexpected cache intercept')})
 }
+const source54={'fin/debts':{data:{items:[
+ {id:'h',model:'monthly_interest',principal:10000,rate:0.0365,payment:500,asOfCycle:'2024-11'},
+ {id:'f',model:'frozen',amount:100},
+ {id:'unknown',model:'statement'}
+]}},'fin/bills':{data:{items:[{id:'bill',debtId:'h'}]}},
+ 'cycles/2024-11':{data:{bills:{bill:{date:'2024-11-25',paid:true,amount:500}}}},
+ 'cycles/2024-12':{data:{bills:{bill:{date:'2024-12-25',paid:true,amount:500}}}}}
+const original54=JSON.stringify(source54)
+const result54=portfolioAt(source54,'2024-12-23')
+assert.equal(result54.rows[0].n,1000000)
+assert.equal(result54.rows[1].n,10000)
+assert.equal(result54.rows[2].n,null)
+assert.equal(portfolioAt(source54,'2024-12-26').rows[0].n,952992)
+assert.equal(JSON.stringify(source54),original54)
+const loans54=[{title:'small',n:30000,rate:0,pay:5000},{title:'large',n:50000,rate:0.24,pay:5000}]
+assert.equal(simulatePayoff(loans54,1000,true).first,'large')
+assert.equal(simulatePayoff(loans54,1000,false).first,'small')
+assert.ok(simulatePayoff(loans54,1000,true).interest<simulatePayoff(loans54,0,true).interest)
+assert.equal(loans54[0].n,30000)
 console.log('LEDGER_OK')

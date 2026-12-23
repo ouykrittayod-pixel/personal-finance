@@ -50,7 +50,7 @@ export function validate(d){
   check(t.kind==='pay'?d.debts.some(l=>l.id===t.loan):!t.loan,'รายการชำระไม่มีสัญญาที่ตรงกัน')
  }
  for(const r of d.rules)check(hasDay(r.day)&&validDate(r.next)&&['in','out'].includes(r.kind),'ตรวจรายการประจำ')
- for(const k of ['assets','otherDebt','otherPay','extraIncome','spending'])if(d.plan?.[k]!=null)check(Number.isSafeInteger(d.plan[k])&&d.plan[k]>=0,'ตรวจตัวเลขในแผน')
+ for(const k of ['salary','saving','boost','payDay','assets','otherDebt','otherPay','extraIncome','spending'])if(d.plan?.[k]!=null)check(Number.isSafeInteger(d.plan[k])&&d.plan[k]>=0,'ตรวจตัวเลขในแผน')
  return d
 }
 export function repeat(d,end=today()){
@@ -245,4 +245,247 @@ export function reconcile(d,docs){
   }
  }
  return {negativeLoans,negativeMoves,badDates,balances,contracts,hasAccounts:Array.isArray(accounts),hasDebts:Array.isArray(debts),matched,missing,skipped,unmatched:sum([...counts.values()],n=>n)}
+}
+
+// Legacy calculation rules from legacy.html, scoped to one read-only sync response.
+export function portfolioAt(docs,now=today()){
+ const get=k=>docs['fin/'+k]?.data||{},cfg=()=>get('config'),billsDef=()=>get('bills').items||[]
+ const st={cycles:Object.fromEntries(Object.entries(docs).filter(([k])=>/^cycles\/\d{4}-\d\d$/.test(k)).map(([k,v])=>[k.slice(7),v.data]))}
+ const cyc=m=>st.cycles[m]||{},todayStr=()=>now
+ let steps=0
+ const ymAdd=(m,n)=>{if(++steps>50000)throw Error('range');return ymAdd0(m,n)},dim=m=>dim0(m)
+const p2 = (n) => String(n).padStart(2, "0");
+const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const rd2 = (n) => Math.floor(n * 100 + 1e-7) / 100;   // ROUNDDOWN to 2 places (EasyBuy statements)
+const D = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const S = (dt) => dt.toISOString().slice(0, 10);
+const addDays = (s, n) => { const d = D(s); d.setUTCDate(d.getUTCDate() + n); return S(d); };
+const diffDays = (a, b) => Math.round((D(b) - D(a)) / 864e5);
+const ymOf = (s) => s.slice(0, 7);
+const ymAdd0 = (ym, n) => { let [y, m] = ym.split("-").map(Number); m += n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return `${y}-${p2(m)}`; };
+const ymDiff = (a, b) => { const [y1, m1] = a.split("-").map(Number), [y2, m2] = b.split("-").map(Number); return (y2 - y1) * 12 + (m2 - m1); };
+const yearDays = (y) => ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0) ? 366 : 365;
+const dim0 = (ym) => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+const num = (v) => { const x = parseFloat(String(v).replace(/,/g, "")); return isNaN(x) ? null : x; };
+const sum = (a, f = (x) => x) => a.reduce((s, x) => s + (f(x) || 0), 0);
+function holidayMap() { const m = {}; (cfg().payday?.holidays || []).forEach((h) => { m[h.date] = h.name || "วันหยุด"; }); return m; }
+const hDays = (ym) => { const p = ymAdd(ym, -1); return { n: dim(p), y: yearDays(+p.slice(0, 4)) }; };
+function cardSpends(id) { const out = []; Object.keys(st.cycles).forEach((ym) => (st.cycles[ym].spend || []).forEach((x) => { if (x.via === id) out.push({ date: x.date, type: "draw", amount: x.amount, src: "spend", name: x.note || "รูดบัตร" }); })); return out; }
+const recurSum = (d) => sum(d.recurring || [], (x) => x.amount);
+function payday(ym) {
+  const ov = cfg().payday?.overrides?.[ym];
+  const base = `${ym}-${p2(cfg().payday?.day || 25)}`;
+  if (ov) return { date: ov, base, why: ["กำหนดเอง"], manual: true };
+  const hol = holidayMap(); let d = base; const why = [];
+  for (let i = 0; i < 10; i++) {
+    const dow = D(d).getUTCDay();
+    if (dow === 0 || dow === 6) { if (d === base) why.push(`${d} ตรงวันหยุด`); d = addDays(d, -1); continue; }
+    if (hol[d]) { why.push(`${d} ${hol[d]}`); d = addDays(d, -1); continue; }
+    break;
+  }
+  return { date: d, base, why };
+}
+function currentCycle() {
+  const t = todayStr(); let ym = ymOf(t);
+  if (payday(ym).date > t) ym = ymAdd(ym, -1);
+  const start = cfg().startCycle || ym;
+  return ym < start ? start : ym;
+}
+function billPayments(billId, beforeYm) {
+  const out = [];
+  Object.keys(st.cycles).sort().forEach((ym) => {
+    if (beforeYm && ym >= beforeYm) return;
+    if (cfg().startCycle && ym < cfg().startCycle) return;
+    const e = st.cycles[ym].bills?.[billId];
+    if (e && e.paid && (e.date||payday(ym).date)<=now && num(e.amount)) out.push({ ym, date: e.date || payday(ym).date, amount: num(e.amount) });
+  });
+  return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+const billForDebt = (debtId) => billsDef().find((b) => b.debtId === debtId);
+
+function engHouse(d, pays) {
+  let bal = d.principal; const rows = []; pays = pays.filter((p) => !d.asOfCycle || p.ym > d.asOfCycle);
+  for (const p of pays) { const ym = p.ym; const hd = hDays(ym); const int = r2(bal * d.rate * hd.n / hd.y); const pr = r2(p.amount - int); bal = r2(bal - pr); rows.push({ ...p, int, pr, bal }); }
+  const lastYm = rows.length ? rows[rows.length - 1].ym : ymAdd(d.asOfCycle, 0);
+  const nxYm = ymAdd(lastYm, 1);
+  const nxInt = r2(bal * d.rate * hDays(nxYm).n / hDays(nxYm).y);
+  let b = bal, m = 0, ym = nxYm;
+  while (b > 0 && m !== null) { const i = b * d.rate * hDays(ym).n / hDays(ym).y; if (d.payment <= i || m > 1200) { m = null; break; } b -= d.payment - i; m++; ym = ymAdd(ym, 1); }
+  return { kind: "house", balance: bal, rows, next: { ym: nxYm, amount: d.payment, int: nxInt, pr: r2(d.payment - nxInt) }, payoffYm: m == null ? null : ymAdd(nxYm, m - 1), months: m,
+    monthlyInt: nxInt, intPaid: sum(rows, (r) => r.int), prPaid: sum(rows, (r) => r.pr) };
+}
+
+
+function engSam(d, pays) {
+  let bal = d.principal, prev = d.asOf, k = 0; const rows = []; pays = pays.filter((p) => !d.asOf || p.date > d.asOf);
+  for (const p of pays) {
+    const due = d.schedule[k] || p.date; const days = diffDays(prev, p.date);
+    const int = r2(bal * d.rate * days / (d.dayBasis || yearDays(D(due).getUTCFullYear()))); const pr = r2(p.amount - int); bal = r2(bal - pr);
+    rows.push({ no: d.startNo + k, due, date: p.date, amount: p.amount, int, pr, bal, days }); prev = p.date; k++;
+  }
+  const proj = []; let b = bal, pv = prev;
+  for (let j = k; j < d.schedule.length && b > 0.004; j++) {
+
+    const due = d.schedule[j]; let pdt = due; try { const pd = payday(ymOf(due)).date; if (pd <= due) pdt = pd; } catch (_) {}
+    const days = diffDays(pv, pdt); const int = r2(b * d.rate * days / (d.dayBasis || yearDays(D(due).getUTCFullYear())));
+    const amt = Math.min(d.payment, r2(b + int)); const pr = r2(amt - int); b = r2(b - pr);
+
+    const fee = b <= 0.004 && d.finalFee ? d.finalFee : 0; proj.push({ no: d.startNo + j, due, payOn: pdt, amount: r2(amt + fee), int, pr, fee, bal: b, days }); pv = pdt;
+  }
+  return { kind: "sam", balance: bal, rows, proj, next: proj[0] || null, payoffYm: proj.length ? ymOf(proj[proj.length - 1].due) : null, monthlyInt: proj[0] ? proj[0].int : 0,
+    intPaid: sum(rows, (r) => r.int), prPaid: sum(rows, (r) => r.pr) };
+}
+
+
+function nextClose(s, day) { let ym = ymOf(s); let c = `${ym}-${p2(day)}`; if (c <= s) c = `${ymAdd(ym, 1)}-${p2(day)}`; return c; }
+function engEasy(d, pays, until) {
+  if(!Number.isInteger(d.closeDay)||d.closeDay<1||d.closeDay>31||!/^\d{4}-\d\d-\d\d$/.test(d.opening.date))throw Error("date"); const end = until || todayStr();
+  const ev = pays.map((p) => ({ date: p.date, type: "pay", amount: p.amount, src: p.sim ? "sim" : "bill", ym: p.ym }))
+    .concat((d.events || []).map((e, i) => ({ ...e, src: "manual", idx: i }))).concat(cardSpends(d.id))
+    .filter((e) => e.date > d.opening.date && e.date <= end);
+
+  (d.recurring || []).forEach((x) => { for (let m = ymOf(d.opening.date); m <= ymOf(end); m = ymAdd(m, 1)) { const dt = `${m}-${p2(Math.min(x.day, dim(m)))}`; if (dt > d.opening.date && dt <= end && (!x.from || dt >= x.from)) ev.push({ date: dt, type: "draw", amount: x.amount, src: "recurring", name: x.name }); } });
+  for (let c = nextClose(d.opening.date, d.closeDay); c <= end; c = nextClose(c, d.closeDay)) ev.push({ date: c, type: "close" });
+  ev.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.type === "close") - (b.type === "close"));
+  let P = d.opening.principal, billed = d.opening.billed, aI = 0, aF = 0, last = d.opening.date; const rows = [{ date: d.opening.date, type: "open", P, billed }];
+  const rate = d.rate - (d.rebate || 0), feeRate = d.feeRate || 0; const minOf = (P, billed) => r2((d.minOnTotal ? P + billed : P) * d.minPct);
+  const stmts = [];
+  for (const e of ev) {
+    const days = diffDays(last, e.date); const i = rd2(P * rate * days / 365), f = rd2(P * feeRate * days / 365);
+    aI = r2(aI + i); aF = r2(aF + f); last = e.date;
+    const row = { ...e, days, i, f };
+    if (e.type === "close") { billed = r2(billed + aI + aF); const s = { date: e.date, principal: P, interest: aI, fee: aF, billed, min: minOf(P, billed) }; const ck = (d.checks || []).find((c) => c.date === e.date); if (ck) s.check = ck; stmts.push(s); Object.assign(row, s); aI = 0; aF = 0; }
+    else if (e.type === "pay") { const toCharge = Math.min(e.amount, billed); billed = r2(billed - toCharge); P = r2(P - (e.amount - toCharge)); row.toCharge = toCharge; row.toP = r2(e.amount - toCharge); }
+    else if (e.type === "draw") { P = r2(P + e.amount); }
+    row.P = P; row.billed = billed; rows.push(row);
+  }
+  const days = diffDays(last, end); const accI = r2(aI + rd2(P * rate * days / 365)), accF = r2(aF + rd2(P * feeRate * days / 365));
+  const payoff = r2(P + billed + accI + accF);
+
+  let b = P + billed, m = 0; const mr = (rate + feeRate) * 30.42 / 365, rec = recurSum(d);
+  while (b > 0.5 && m < 240) { const i = b * mr; if (d.payment <= i + rec) { m = null; break; } b = b + i + rec - d.payment; m++; }
+  const lastSt = stmts[stmts.length - 1] || { date: d.opening.date, principal: d.opening.principal, min: d.opening.min ?? minOf(d.opening.principal, d.opening.billed), billed: d.opening.billed };
+  const checks = stmts.filter((s) => s.check).map((s) => {
+    const c = s.check; const bad = [];
+    if (c.principal != null && Math.abs(c.principal - s.principal) > 0.01) bad.push("เงินต้น");
+    if (c.interest != null && Math.abs(c.interest - s.interest) > 0.01) bad.push("ดอกเบี้ย");
+    if (c.fee != null && Math.abs(c.fee - s.fee) > 0.01) bad.push("ค่าธรรมเนียม");
+    if (c.min != null && Math.abs(c.min - s.min) > 0.01) bad.push("ยอดขั้นต่ำ");
+    return { date: s.date, ok: !bad.length, bad, c, s };
+  });
+  return { kind: "easy", balance: r2(P + billed), principal: P, billed, accI, accF, payoff, rows, stmts, lastSt, checks, months: m,
+    payoffYm: m == null ? null : ymAdd(currentCycle(), m - 1), monthlyInt: r2(P * (rate + feeRate) * 30.42 / 365), available: r2(d.limit - P - (d.minOnTotal ? billed : 0)) };
+}
+
+function cycleOfDate(dt) { let ym = ymOf(dt); if (payday(ym).date > dt) ym = ymAdd(ym, -1); return ym; }
+function planBase(d, p) { return p.startDue ? ymOf(p.startDue) : ymOf(d.firstDue); }
+function planItems(d) {
+  const out = []; const m0 = ymOf(d.firstDue), day = d.firstDue.slice(8);
+  (d.plans || []).forEach((p, pi) => { if(!Number.isInteger(p.noAt)||!Number.isInteger(p.months)||p.months>1200)throw Error("periods"); for (let k = p.noAt; k <= p.months; k++) { const ym = ymAdd(p.startDue ? ymOf(p.startDue) : m0, k - p.noAt); out.push({ plan: pi, no: k, due: `${ym}-${day}`, amount: k === p.months ? p.final : p.per }); } });
+  return out;
+}
+function schedOf(d) {
+  if (d.schedule) return d.schedule;
+  const by = {}, rec = {}; planItems(d).concat(d.oneOff || []).forEach((x) => { by[x.due] = r2((by[x.due] || 0) + x.amount); });
+
+  const dues = Object.keys(by).sort(), day = d.firstDue ? d.firstDue.slice(8) : "05";
+  (d.recurring || []).forEach((r) => { if (!dues.length) return; for (let ym = ymOf(r.fromDue || dues[0]); ym <= ymOf(dues[dues.length - 1]); ym = ymAdd(ym, 1)) { const due = `${ym}-${day}`; by[due] = r2((by[due] || 0) + r.amount); rec[due] = r2((rec[due] || 0) + r.amount); } });
+  return Object.keys(by).sort().map((due) => ({ due, amount: by[due], rec: rec[due] || 0 }));
+}
+function engSched(d, pays) {
+  const ps = pays.filter((p) => !d.asOf || (p.date || "") >= d.asOf); const paid = r2(sum(ps, (p) => p.amount));
+  const S = schedOf(d); const total = r2(sum(S, (x) => x.amount - (x.rec || 0))); let cum = 0, t = todayStr();
+  const sched = S.map((x, i) => { cum = r2(cum + x.amount); const covered = cum <= paid + 0.01; return { ...x, no: i + 1, cycle: cycleOfDate(x.due), paid: covered, late: !covered && x.due < t }; });
+  const next = sched.find((x) => !x.paid); const left = sched.filter((x) => !x.paid);
+  const recPaid = r2(sum(sched.filter((x) => x.paid), (x) => x.rec || 0));
+  return { kind: "inst", sched: true, items: sched, next, total, balance: Math.max(0, r2(total - paid + recPaid)), paid, periods: left.length, arrears: sched.filter((x) => x.late).length || 0, rows: ps,
+    payoffYm: left.length ? left[left.length - 1].cycle : null, monthlyInt: 0 };
+}
+function engInst(d, pays) {
+  if (d.schedule || d.plans) return engSched(d, pays);
+  const paid = sum(pays, (p) => p.amount); const remaining = Math.max(0, r2(d.remaining - paid));
+  const periods = remaining > 0 ? Math.ceil(remaining / d.payment - 1e-9) : 0;
+  let arrears = null;
+  if (d.arrearsAtStart != null) {
+    const cur = currentCycle(); const start = cfg().startCycle; const curPaid = !!cyc(cur).bills?.[billForDebt(d.id)?.id]?.paid;
+    const due = ymDiff(start, cur) + 1 - (curPaid ? 0 : 1);
+    arrears = Math.max(0, d.arrearsAtStart + due - Math.floor(paid / d.payment + 1e-6));
+  }
+  return { kind: "inst", balance: remaining, paid, periods, arrears, rows: pays, payoffYm: periods ? ymAdd(currentCycle(), periods - (cyc(currentCycle()).bills?.[billForDebt(d.id)?.id]?.paid ? 0 : 1)) : null, monthlyInt: 0 };
+}
+
+function engDebt0(d, beforeYm) {
+  const b = billForDebt(d.id); const pays = b ? billPayments(b.id, beforeYm) : [];
+  if (d.model === "monthly_interest") return engHouse(d, pays);
+  if (d.model === "schedule") return engSam(d, pays);
+  if (d.model === "revolving") return engEasy(d, pays, beforeYm ? addDays(payday(beforeYm).date, -1) : null);
+  if (d.model === "installment") return engInst(d, pays);
+  if (d.model === "statement") { const items = (d.items || []).map((it) => ({ ...it })); return { kind: "statement", balance: d.limit ? null : null, rows: pays, items, monthlyInt: 0, payoffYm: null }; }
+  if (d.model === "limit") return { kind: "limit", balance: null, rows: pays, paidSum: sum(pays, (p) => p.amount), monthlyInt: 0 };
+  if (d.model === "frozen") { const paid = sum(pays, (p) => p.amount); return { kind: "frozen", balance: Math.max(0, r2(d.amount - paid)), rows: pays, paidSum: paid, monthlyInt: 0 }; }
+  return { kind: "other", balance: null, rows: pays };
+}
+
+
+ const cents=v=>Number.isFinite(v)?Math.round(v*100):null
+ const cur=currentCycle()
+ const rows=(get('debts').items||[]).map(raw=>{
+  const d={...raw,...cfg().debtPatch?.[raw.id]},ref=String(raw.id),title=String(d.name||d.lender||'สัญญาเดิม')
+  try{
+   steps=0
+   const e=engDebt0(d),b=billForDebt(ref),entry=cyc(cur).bills?.[b?.id]
+   const paid=entry?.paid&&(!entry.date||entry.date<=now)
+   const cycle=paid?ymAdd(cur,1):cur
+   const payDate=payday(cycle).date
+   let due=e.next?.due,amount=e.next?.amount??d.payment,balance=e.payoff??e.balance
+   let estimated=!due,remark='',base=d.principal??d.remaining
+   if(e.kind==='easy'){
+    amount=Math.max(d.payment||0,e.lastSt.min||0)
+    if(d.dueDay){due=day(ymAdd(ymOf(e.lastSt.date),1),d.dueDay);if(paid&&due<payDate)due=day(ymAdd(ymOf(due),1),d.dueDay)}
+    remark='รวมดอกและค่าธรรมเนียมสะสม'+(e.checks.some(x=>!x.ok)?' · ตรวจใบแจ้งอีกครั้ง':'')
+    base=null
+   }
+   if(e.kind==='statement'){
+    const last=[...(d.stmts||[]),d.stmt].filter(x=>x?.due&&(!x.date||x.date<=now)).sort((a,b)=>b.due.localeCompare(a.due))[0]
+    const settled=last&&e.rows.some(x=>x.date>=(last.date||last.due))
+    balance=settled?null:last?.amount
+    due=settled?null:last?.due;amount=balance;estimated=false
+    remark=settled?'มีการชำระหลังใบแจ้งล่าสุด รอใบแจ้งใหม่':'เฉพาะยอดใบแจ้งล่าสุด'
+   }else if(e.kind!=='frozen'&&balance>0){
+    if(!due)due=payDate
+    if(!paid&&entry?.amount!=null&&entry.amount!=='')amount=num(entry.amount)
+    if(e.kind==='inst'&&!e.sched)amount=Math.min(balance,amount)
+   }
+   if(e.kind==='house'&&e.months>600)remark='เกิน 50 ปีตามสมมติฐานเดิม · ตรวจค่างวดและดอกเบี้ย'
+   if(e.kind==='frozen')remark='หยุดดอก · ไม่มีตารางชำระ'
+   if(e.kind==='inst'&&e.sched)base=e.total
+   const progress=base>0&&balance!=null?Math.min(100,Math.max(0,100*(1-balance/base))):null
+   return {ref,title,model:d.model,n:cents(balance),pay:balance===0?0:cents(amount),due,estimated,remark,
+    interest:cents(e.monthlyInt),periods:e.periods??e.months??e.proj?.length,progress,rate:(d.rate||0)-(d.rebate||0)+(d.feeRate||0),
+    arrears:cents(sum(Object.values(d.arrears||{}),v=>Number.isFinite(v)?v:0)),asOf:d.asOf}
+  }catch(err){return {ref,title,n:null,remark:'ข้อมูลสัญญาไม่ครบ'}}
+ })
+ return {rows,payday:payday(ymAdd(cur,1)).date}
+}
+
+export function simulatePayoff(items,extra,highest){
+ const loans=items.filter(x=>x.n>0&&x.pay>0).map(x=>({...x}))
+ if(!loans.length)return null
+ const budget=sum(loans,x=>x.pay)+extra
+ let interest=0,first
+ for(let months=1;months<=600;months++){
+  let left=budget
+  for(const x of loans){
+   const cost=Math.round(x.n*x.rate/12)
+   interest+=cost;x.n+=cost
+   const pay=Math.min(x.pay,x.n);x.n-=pay;left-=pay
+  }
+  loans.sort((a,b)=>(highest?b.rate-a.rate:0)||a.n-b.n)
+  for(const x of loans){
+   if(x.n&&left>0)first??=x.title
+   const pay=Math.min(x.n,left);x.n-=pay;left-=pay
+  }
+  if(loans.every(x=>!x.n))return {months,interest,first}
+ }
+ return null
 }
