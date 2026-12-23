@@ -261,12 +261,15 @@ async function audit(onlyDebts=false){
  const debtRows=contracts.map((x,i)=>row(x.title,x.linked?'จับคู่แล้ว':x.same?'ชื่อใกล้เคียง':'ตรวจสอบ',models[x.model]||'สัญญาเดิม','review:'+i)).join('')
  if(onlyDebts)return portfolio()
  modal('ตรวจเทียบข้อมูลเดิม','<p>เทียบกับข้อมูลแอปเดิมล่าสุด ไม่เปลี่ยนยอดอัตโนมัติ</p>'+head('หนี้เดิม · '+(hasDebts?contracts.length:'ไม่พบข้อมูล'))+debtRows+
- '<p>แตะสัญญาเพื่อจับคู่หรือบันทึกยอดคงเหลือตามใบแจ้งล่าสุด</p>'+head('ประวัติที่นำเข้า')+row('ตรงกัน',matched+' รายการ')+row('พบเฉพาะฝั่งเดิม',missing+' รายการ')+row('พบเฉพาะประวัติในสมุด',unmatched+' รายการ')+row('วันที่หรือยอดใช้ไม่ได้',skipped+' รายการ')+
+ '<p>แตะสัญญาเพื่อดูประวัติชำระจากชีตหรือจับคู่</p>'+head('ประวัติที่นำเข้า')+row('ตรงกัน',matched+' รายการ')+row('พบเฉพาะฝั่งเดิม',missing+' รายการ')+row('พบเฉพาะประวัติในสมุด',unmatched+' รายการ')+row('ข้ามตอนนำเข้า',skipped+' รายการ')+
+ (comparison.negativeLoans?row('รายการสินเชื่อติดลบ',comparison.negativeLoans+' รายการ','ดูรายการที่ผูกกับสัญญาได้ด้านบน'):'')+
+ (comparison.negativeMoves?row('รายการเคลื่อนไหวติดลบ',comparison.negativeMoves+' รายการ'):'')+
+ (comparison.badDates?row('วันที่ไม่ครบหรือไม่ถูกต้อง',comparison.badDates+' รายการ'):'')+
  '<small>ตรวจวันที่ ประเภท ชื่อ และยอด รวมรายการซ้ำ ไม่รวมบิลและไฟล์แนบ</small>'+head('บัญชีเดิม · '+(hasAccounts?balances.length:'ไม่พบข้อมูล'))+'<p>ตัวเลขขวาคือยอดแอปเดิม เทียบกับยอดตั้งต้นของชื่อเดียวกัน ยอดอาจต่างหากมีการแก้ไขภายหลัง</p>'+accountRows)
 }
 function portfolio(){
  const list=comparison.contracts
- modal('สัญญาเดิมจากชีต · '+list.length,'<p>แตะเพื่อดูรายละเอียด ยอดจากชีตเดิมไม่ถูกบวกซ้ำในสมุด</p>'+ (list.map((x,i)=>row(x.title,'›',(models[x.model]||'สัญญาเดิม')+(x.linked?' · จับคู่แล้ว':''),'review:'+i)).join('')||'<p>ไม่พบสัญญาในข้อมูลที่ได้รับ</p>')+btn('ตรวจข้อมูลเดิมและสัญญาหนี้','audit','soft full'))
+ modal('สัญญาเดิมจากชีต · '+list.length,'<p>แตะเพื่อดูรายละเอียด ยอดจากชีตเดิมไม่ถูกบวกซ้ำในสมุด</p>'+ (list.map((x,i)=>row(x.title,'›',(models[x.model]||'สัญญาเดิม')+(x.linked?' · จับคู่แล้ว':'')+(x.payments?.length?' · ชำระ '+x.payments.length+' ครั้ง':''),'review:'+i)).join('')||'<p>ไม่พบสัญญาในข้อมูลที่ได้รับ</p>')+btn('ตรวจข้อมูลเดิมและสัญญาหนี้','audit','soft full'))
 }
 function reviewDebt(source){
  check(source?.ref,'สัญญานี้ไม่มีรหัสอ้างอิง')
@@ -277,6 +280,10 @@ function reviewDebt(source){
  (Number.isSafeInteger(o.principal)?row('เงินต้นที่บันทึกไว้',fmt(o.principal),o.cycle?'รอบ '+o.cycle:'ไม่ระบุรอบ'):'')+
  (Number.isSafeInteger(o.payment)?row('ค่างวดที่บันทึกไว้',fmt(o.payment)):'')+
  (Number.isFinite(o.annualRate)?row('ดอกเบี้ยต่อปี',o.annualRate+'%'):'')+
+ (source.split?head('ใบเสร็จ '+thai(source.split.date))+row('ตัดเงินต้น',fmt(source.split.principal))+row('ดอกเบี้ย',fmt(source.split.interest)):'')+
+ head('ประวัติจากรอบบัญชีเดิม')+
+ (source.payments?.map(p=>row(thai(p.date),fmt(p.n),p.extra?'จ่ายนอกรอบ':'ชำระตามบิล')).join('')||'<small>ไม่พบรายการชำระที่มีวันที่และยอดในรอบที่อ่านได้</small>')+
+ '<small>แสดงเพื่อเทียบเท่านั้น ไม่หักเงินซ้ำ ไม่รวมใบเสร็จเป็นรายการเพิ่ม</small>'+
  '<p>ข้อมูลอ้างอิงจากชีตเดิม ยังไม่ได้คำนวณยอดคงเหลือวันนี้</p>'+
  (source.model==='monthly_interest'?'<p class="risk">สัญญารายเดือนใช้วิธีคิดดอกเบี้ยต่างจากแบบรายวัน 365 วัน จึงไม่แปลงอัตโนมัติ</p>':'')+
  (candidates.length?'<small>จับคู่เฉพาะหนี้เดียวกันที่มีในสมุดแล้ว การจับคู่ไม่เปลี่ยนยอดหรือประวัติชำระ</small>':'')

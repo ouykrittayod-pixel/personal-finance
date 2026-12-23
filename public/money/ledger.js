@@ -200,7 +200,26 @@ export function reconcile(d,docs){
   const l={...raw,...patch[raw.id]},ref=String(raw.id||'')
   const linked=ref&&[...d.debts,...d.accounts].find(x=>x.sourceDebt===ref)
   const same=[...d.debts,...d.accounts].find(x=>norm(x.title)===norm(l.name))
-  return {ref,title:String(l.name||l.lender||'สัญญาเดิม'),model:l.model,linked,same,
+  const payments=[]
+  const bills=(data('bills')?.items||[]).filter(b=>ref&&b.debtId===ref)
+  for(const [path,doc] of Object.entries(docs)){
+   if(!path.startsWith('cycles/'))continue
+   const c=doc.data
+   function add(x,extra){
+    const n=Math.round(Math.abs(x.amount)*100)
+    if(!validDate(x.date)||!Number.isSafeInteger(n)||!n)return
+    payments.push({date:x.date,n,extra})
+   }
+   for(const b of bills){
+    const x=c.bills?.[b.id]
+    if(x?.paid&&x.amount>0)add(x,false)
+   }
+   for(const x of c.loans||[])if(ref&&x.debtId===ref&&x.amount<0)add(x,true)
+  }
+  payments.sort((a,b)=>b.date.localeCompare(a.date))
+  const receipt=l.model==='monthly_interest'&&Array.isArray(l.receipts)&&l.receipts.find(x=>x.date===l.asOf&&x.bal===l.principal&&validDate(x.date)&&[x.pr,x.int,x.amount].every(Number.isFinite)&&Math.round((x.pr+x.int)*100)===Math.round(x.amount*100))
+  const split=receipt?{date:receipt.date,principal:Math.round(receipt.pr*100),interest:Math.round(receipt.int*100)}:null
+  return {payments,split,ref,title:String(l.name||l.lender||'สัญญาเดิม'),model:l.model,linked,same,
    original:{
     principal:Number.isFinite(l.principal)?Math.round(l.principal*100):null,
     payment:Number.isFinite(l.payment)?Math.round(l.payment*100):null,
@@ -213,17 +232,17 @@ export function reconcile(d,docs){
  for(const t of d.tx.filter(x=>x.history)){
   const key=signature(t);counts.set(key,(counts.get(key)||0)+1)
  }
- let matched=0,missing=0,skipped=0
+ let matched=0,missing=0,skipped=0,negativeLoans=0,negativeMoves=0,badDates=0
  for(const [path,doc] of Object.entries(docs)){
   if(!path.startsWith('cycles/'))continue
   for(const [field,kind] of Object.entries({spend:'out',extra:'in',transfers:'move',loans:'legacy',moves:'legacy'})){
    for(const x of doc.data[field]||[]){
     const n=Math.round(Number(x.amount)*100)
-    if(!validDate(x.date)||!Number.isSafeInteger(n)||n<=0){skipped++;continue}
+    if(!validDate(x.date)||!Number.isSafeInteger(n)||n<=0){skipped++;if(!validDate(x.date))badDates++;else if(field==="loans"&&n<0)negativeLoans++;else if(field==="moves"&&n<0)negativeMoves++;continue}
     const key=signature({date:x.date,kind,n,title:x.name||x.note||x.what||x.cat||kind})
     if(counts.get(key)){matched++;counts.set(key,counts.get(key)-1)}else missing++
    }
   }
  }
- return {balances,contracts,hasAccounts:Array.isArray(accounts),hasDebts:Array.isArray(debts),matched,missing,skipped,unmatched:sum([...counts.values()],n=>n)}
+ return {negativeLoans,negativeMoves,badDates,balances,contracts,hasAccounts:Array.isArray(accounts),hasDebts:Array.isArray(debts),matched,missing,skipped,unmatched:sum([...counts.values()],n=>n)}
 }
