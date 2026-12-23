@@ -215,7 +215,7 @@ function debts(){
   const x=accrue(d,l),pct=Math.floor(100*(l.n-x.n)/l.n)
   return `<button class="loan" data-act="detail:${l.id}"><span class="between"><strong>${esc(l.title)}</strong><b>${fmt(x.n+x.owed)}</b></span><progress max="100" value="${pct}"></progress><small>คืนเงินต้น ${pct}% · ${x.r}% ต่อปี · ทุกวันที่ ${l.day}</small></button>`
  }).join('')
- return columns(btn('ตรวจข้อมูลเดิมและสัญญาหนี้','audit','soft full','list')+card('ยอดหนี้วันนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
+ return columns(btn('ดูสัญญาเดิมจากชีต','portfolio','soft full','list')+card('ยอดหนี้ในสมุดนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
 }
 function detail(l){
  const x=accrue(d,l),pct=Math.round(100*(l.n-x.n)/l.n)
@@ -250,7 +250,7 @@ function chart(){
  return columns(snapshot()+categories(),projection()+card('รายงาน '+thai(m,true),'<div class="pair">'+btn('Excel','excel','soft','save')+btn('พิมพ์ / PDF','pdf','soft','save')+'</div><small>รายงานไม่เข้ารหัส เก็บในที่ส่วนตัว</small>'))
 }
 const models={monthly_interest:'สินเชื่อดอกเบี้ยรายเดือน',schedule:'ตารางผ่อนเฉพาะสัญญา',revolving:'วงเงินหมุนเวียน',installment:'ผ่อนสินค้า',statement:'ใบแจ้งยอด',frozen:'หนี้หยุดดอก',limit:'วงเงิน'}
-async function audit(){
+async function audit(onlyDebts=false){
  check(conn&&navigator.onLine,'เชื่อมชีตและเปิดอินเทอร์เน็ตก่อน')
  check(!dirty(),'กรุณาซิงก์รายการที่ค้างก่อนตรวจ')
  const {packet,docs}=await read(conn)
@@ -259,19 +259,31 @@ async function audit(){
  const {contracts,balances,hasAccounts,hasDebts,matched,missing,skipped,unmatched}=comparison
  const accountRows=balances.map(x=>row(x.title,Number.isSafeInteger(x.open)?fmt(x.open):'ตรวจยอดเดิม',!x.match?'ไม่พบชื่อในสมุด':x.open===x.match.open?'ยอดตั้งต้นตรงกัน':'ยอดตั้งต้นในสมุด '+fmt(x.match.open))).join('')
  const debtRows=contracts.map((x,i)=>row(x.title,x.linked?'จับคู่แล้ว':x.same?'ชื่อใกล้เคียง':'ตรวจสอบ',models[x.model]||'สัญญาเดิม','review:'+i)).join('')
+ if(onlyDebts)return portfolio()
  modal('ตรวจเทียบข้อมูลเดิม','<p>เทียบกับข้อมูลแอปเดิมล่าสุด ไม่เปลี่ยนยอดอัตโนมัติ</p>'+head('หนี้เดิม · '+(hasDebts?contracts.length:'ไม่พบข้อมูล'))+debtRows+
  '<p>แตะสัญญาเพื่อจับคู่หรือบันทึกยอดคงเหลือตามใบแจ้งล่าสุด</p>'+head('ประวัติที่นำเข้า')+row('ตรงกัน',matched+' รายการ')+row('พบเฉพาะฝั่งเดิม',missing+' รายการ')+row('พบเฉพาะประวัติในสมุด',unmatched+' รายการ')+row('วันที่หรือยอดใช้ไม่ได้',skipped+' รายการ')+
  '<small>ตรวจวันที่ ประเภท ชื่อ และยอด รวมรายการซ้ำ ไม่รวมบิลและไฟล์แนบ</small>'+head('บัญชีเดิม · '+(hasAccounts?balances.length:'ไม่พบข้อมูล'))+'<p>ตัวเลขขวาคือยอดแอปเดิม เทียบกับยอดตั้งต้นของชื่อเดียวกัน ยอดอาจต่างหากมีการแก้ไขภายหลัง</p>'+accountRows)
+}
+function portfolio(){
+ const list=comparison.contracts
+ modal('สัญญาเดิมจากชีต · '+list.length,'<p>แตะเพื่อดูรายละเอียด ยอดจากชีตเดิมไม่ถูกบวกซ้ำในสมุด</p>'+ (list.map((x,i)=>row(x.title,'›',(models[x.model]||'สัญญาเดิม')+(x.linked?' · จับคู่แล้ว':''),'review:'+i)).join('')||'<p>ไม่พบสัญญาในข้อมูลที่ได้รับ</p>')+btn('ตรวจข้อมูลเดิมและสัญญาหนี้','audit','soft full'))
 }
 function reviewDebt(source){
  check(source?.ref,'สัญญานี้ไม่มีรหัสอ้างอิง')
  const existing=[...d.debts,...d.accounts.filter(a=>a.type==='บัตรเครดิต')]
  const candidates=existing.filter(a=>!a.sourceDebt||a.sourceDebt===source.ref)
- const body='<p>'+esc(models[source.model]||'สัญญาเดิม')+'</p><p>จับคู่เพื่อระบุว่ามีหนี้นี้ในสมุดแล้ว ไม่บวกยอด ไม่เปลี่ยนดอกเบี้ย และไม่บันทึกการชำระซ้ำ</p>'
- const add=source.linked?'':btn('ตั้งต้นจากยอดที่ตรวจแล้ว','adopt:'+comparison.contracts.indexOf(source),'soft full')+'<small>ใช้เฉพาะสัญญาที่คิดดอกจากเงินต้นคงเหลือรายวันฐาน 365 วัน หากเป็นบัตรเครดิตให้เพิ่มบัญชีบัตรแล้วจับคู่แทน</small>'
+ const o=source.original||{}
+ const body='<p>'+esc(models[source.model]||'สัญญาเดิม')+'</p>'+
+ (Number.isSafeInteger(o.principal)?row('เงินต้นที่บันทึกไว้',fmt(o.principal),o.cycle?'รอบ '+o.cycle:'ไม่ระบุรอบ'):'')+
+ (Number.isSafeInteger(o.payment)?row('ค่างวดที่บันทึกไว้',fmt(o.payment)):'')+
+ (Number.isFinite(o.annualRate)?row('ดอกเบี้ยต่อปี',o.annualRate+'%'):'')+
+ '<p>ข้อมูลอ้างอิงจากชีตเดิม ยังไม่ได้คำนวณยอดคงเหลือวันนี้</p>'+
+ (source.model==='monthly_interest'?'<p class="risk">สัญญารายเดือนใช้วิธีคิดดอกเบี้ยต่างจากแบบรายวัน 365 วัน จึงไม่แปลงอัตโนมัติ</p>':'')+
+ (candidates.length?'<small>จับคู่เฉพาะหนี้เดียวกันที่มีในสมุดแล้ว การจับคู่ไม่เปลี่ยนยอดหรือประวัติชำระ</small>':'')
+ const add=btn('กลับไปดูสัญญาทั้งหมด','backcontracts','soft full')
  const opts=[['', 'เลือกสัญญาหรือบัตร'],...candidates.map(a=>[a.id,a.title])]
  if(source.linked)opts.push(['unlink','ยกเลิกการจับคู่'])
- modal(source.title,body+add+(candidates.length?select('target','รายการในสมุด',opts,source.linked?.id||''):'<p>ยังไม่มีรายการให้จับคู่</p>'),candidates.length?f=>change(copy=>{
+ modal(source.title,body+add+(candidates.length?select('target','รายการในสมุด',opts,source.linked?.id||''):'<small>ยังไม่มีสัญญาหรือบัญชีบัตรในสมุดให้จับคู่ ดูรายละเอียดได้โดยไม่ต้องเพิ่มหนี้</small>'),candidates.length?f=>change(copy=>{
   const list=[...copy.debts,...copy.accounts]
   for(const x of list)if(x.sourceDebt===source.ref)delete x.sourceDebt
   if(f.target!=='unlink'){
@@ -419,7 +431,8 @@ function route(act){
  case 'disconnect':if(confirm('หยุดซิงก์โดยเก็บสมุดในเครื่องและบนชีตไว้?'))return run(async()=>{await accept(stored.packet,d,null,null);render()});return
  case 'audit':if(!conn)return connect();return run(audit)
  case 'review':return reviewDebt(comparison.contracts[+i])
- case 'adopt':return editLoan(null,comparison.contracts[+i])
+ case 'portfolio':if(!conn)return connect();return run(()=>audit(true))
+ case 'backcontracts':return portfolio()
  case 'settings':return settings()
  case 'prev':if(m>'1900-01')m=shift(m,-1);break
  case 'next':if(m<ym())m=shift(m,1);break
