@@ -28,3 +28,20 @@ dialog{background:var(--paper);color:var(--ink);max-width:96%;width:460px;max-he
 .audit{background:var(--paper);border:1px solid color-mix(in srgb,var(--tone) 35%,var(--line));box-shadow:0 6px 24px rgb(11 60 48 / .05);color:var(--tone);font-size:1.02rem}.audit small{margin-top:4px}.audit i{background:var(--wash)}
 @media(max-width:740px){.brand em{font-size:9px}.brand{gap:6px}.sheet-status,.audit{padding:16px 14px;gap:10px;border-radius:18px}.sync-symbol,.audit i{width:38px;height:38px;border-radius:12px}.sync-now{font-size:.8rem;padding:11px 9px}.audit{font-size:.94rem}.hero .split{margin:12px -17px -15px;padding:12px 17px}.hero .hills{bottom:53px}.hero .big{max-width:80%}.sheet-status h2{font-size:.95rem}.poster .hills{height:100%}.poster img{width:42px;border-radius:12px}}
 @media(max-width:370px){.brand{font-size:.89rem}#tools{gap:3px}.brand img{width:27px}.brand em{font-size:8px}}
+
+/* Salary-cycle checklist and tap targets */
+.billcount{margin:16px 0 5px}
+.billbox{flex:none;width:25px;height:25px;display:grid;place-items:center;border-radius:9px;border:1.6px solid var(--tone);font-style:normal;color:var(--tone);background:var(--wash)}
+.billbox.checked{background:var(--tone);color:var(--paper)}
+.fast{display:flex;gap:8px;overflow:auto;padding:5px 0 12px}
+.fast button{flex:none;max-width:180px;min-height:42px;font-size:.86rem}
+.fast span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.panel progress{display:block;width:100%;height:8px;accent-color:var(--tone);margin:6px 0 12px}
+.panel:has(.billcount){border-color:color-mix(in srgb,var(--tone) 25%,var(--line));background:linear-gradient(126deg,var(--paper) 50%,var(--wash))}
+.hero .big{letter-spacing:-.035em}
+nav button{padding-inline:9px}
+nav button.active{background:var(--wash)}
+.status{min-height:34px}
+@media(max-width:1100px) and (min-width:1021px){nav button{padding-inline:5px;font-size:.81rem}}
+@media(max-width:1020px){nav button{padding:5px 0;font-size:clamp(10px,2.83vw,13px);min-height:53px;gap:4px;white-space:nowrap}nav svg{width:21px;height:21px}}
+@media(max-width:480px){main{width:93%}.row b{max-width:43%;overflow-wrap:anywhere}.panel{padding:16px}.hero{padding:20px}.hero .big{font-size:clamp(26px,8vw,38px)}.panel h2{font-size:1rem}.panel .between button{padding-inline:9px}.billbox{width:22px;height:22px}.brand em{font-size:10px}}

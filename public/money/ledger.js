@@ -32,6 +32,10 @@ export function validate(d){
  for(const list of [d.accounts,d.debts,d.rules,d.tx])check(list.every(x=>/^[\w-]+$/.test(x.id))&&new Set(list.map(x=>x.id)).size===list.length,'พบรายการซ้ำหรือรหัสผิดรูปแบบ')
  for(const a of d.accounts)check(Number.isSafeInteger(a.open))
  for(const x of [...d.rules,...d.tx])check(Number.isSafeInteger(x.n)&&x.n>0&&(!x.from||x.from!==x.to)&&[x.from,x.to].every(k=>!k||d.accounts.some(a=>a.id===k)),'ตรวจจำนวนเงินและบัญชีอีกครั้ง')
+ if(d.checks!=null){
+  check(Array.isArray(d.checks)&&new Set(d.checks.map(x=>x.cycle+'|'+x.bill)).size===d.checks.length,'พบบิลซ้ำ')
+  for(const x of d.checks)check(validDate(x.cycle+'-01')&&validDate(x.date)&&typeof x.bill==='string'&&Number.isSafeInteger(x.amount)&&x.amount>=0&&(!x.tx||d.tx.some(t=>t.id===x.tx&&t.n===x.amount&&t.date===x.date)),'รายการบิลไม่ตรงกับสมุด')
+ }
  const hasDay=n=>Number.isInteger(n)&&n>=1&&n<=31
  const validRate=n=>Number.isFinite(n)&&n>=0&&n<=100
  for(const l of d.debts){
@@ -248,7 +252,7 @@ export function reconcile(d,docs){
 }
 
 // Legacy calculation rules from legacy.html, scoped to one read-only sync response.
-export function portfolioAt(docs,now=today()){
+export function portfolioAt(docs,now=today(),period){
  const get=k=>docs['fin/'+k]?.data||{},cfg=()=>get('config'),billsDef=()=>get('bills').items||[]
  const st={cycles:Object.fromEntries(Object.entries(docs).filter(([k])=>/^cycles\/\d{4}-\d\d$/.test(k)).map(([k,v])=>[k.slice(7),v.data]))}
  const cyc=m=>st.cycles[m]||{},todayStr=()=>now
@@ -465,7 +469,21 @@ function engDebt0(d, beforeYm) {
     arrears:cents(sum(Object.values(d.arrears||{}),v=>Number.isFinite(v)?v:0)),asOf:d.asOf}
   }catch{return {ref,title,n:null,remark:'ข้อมูลสัญญาไม่ครบ'}}
  })
- return {rows,payday:payday(ymAdd(cur,1)).date}
+ const cycle=period||cur,start=payday(cycle).date,next=payday(ymAdd(cycle,1)).date
+ const bills=billsDef().filter(b=>b.active!==false).sort((a,b)=>a.order-b.order).map(b=>{
+  const entry=cyc(cycle).bills?.[b.id],debt=rows.find(x=>x.ref===b.debtId)
+  const past=Object.keys(st.cycles).sort().filter(k=>k<cycle).map(k=>cyc(k).bills?.[b.id]).filter(x=>x?.paid&&num(x.amount)!=null).slice(-3)
+  const est=b.kind==='variable'||debt?.model==='statement'
+  const average=past.length&&est?sum(past,x=>num(x.amount))/past.length:null
+  const fixed=num(entry?.amount)
+  const gross=fixed!=null?cents(fixed):debt?.pay??cents(average??num(b.amount))
+  const fraction=['reserve','other','tenant'].includes(b.split?.payer)?b.split.myPct:1
+  const cash=b.viaCard?0:gross==null?null:entry?.fromBook?gross:Math.round(gross*fraction)
+  return {id:b.id,title:String(b.name),cat:b.cat,ref:b.debtId,card:!!b.viaCard,split:b.split?.myPct,gross,cash,
+   estimated:fixed==null&&(est||!!debt),paid:!!entry?.paid,date:entry?.date,due:debt?.due>=start&&debt.due<next?debt.due:null}
+ })
+ return {rows,payday:payday(ymAdd(cur,1)).date,bills,cycle,start,next,current:cur,minimum:cfg().startCycle||cur}
+
 }
 
 export function simulatePayoff(items,extra,highest){
@@ -488,4 +506,48 @@ export function simulatePayoff(items,extra,highest){
   if(loans.every(x=>!x.n))return {months,interest,first}
  }
  return null
+}
+
+export function overlayBills(source,d){
+ const docs={...source}
+ for(const mark of d.checks||[]){
+  const path='cycles/'+mark.cycle,old=docs[path]?.data||{}
+  if(old.bills?.[mark.bill]?.paid)continue
+  docs[path]={data:{...old,bills:{...old.bills,[mark.bill]:{paid:true,fromBook:true,date:mark.date,amount:mark.amount/100}}}}
+ }
+ return docs
+}
+export function markBill(d,book,b,f,txid,now=today()){
+ check(b&&!b.paid&&!(d.checks||[]).some(x=>x.bill===b.id&&x.cycle===book.cycle),'บิลนี้จ่ายแล้ว')
+ check(validDate(f.date)&&f.date<=now&&f.date>=book.start&&f.date<book.next,'เลือกวันที่ในรอบและไม่เกินวันนี้')
+ const amount=Math.round(Number(f.amount)*100)
+ check(Number.isSafeInteger(amount)&&amount>=0,'ตรวจยอดชำระ')
+ const mark={bill:b.id,cycle:book.cycle,date:f.date,amount}
+ if(f.acct==='tracked'){
+  check(b.card||!b.ref,'หนี้ต้องมีรายการชำระ')
+ }else if(f.acct.startsWith('reuse:')){
+  const t=d.tx.find(t=>t.id===f.acct.slice(6))
+  check(t&&!t.history&&t.kind==='out'&&!b.ref&&t.date===f.date&&t.n===amount&&!(d.checks||[]).some(x=>x.tx===t.id),'วันที่หรือยอดไม่ตรงกับรายการเดิม')
+  mark.tx=t.id
+ }else{
+  const loan=b.ref&&d.debts.find(x=>x.sourceDebt===b.ref)
+  const card=b.ref&&d.accounts.find(x=>x.sourceDebt===b.ref&&x.type==='บัตรเครดิต')
+  check(amount>0&&d.accounts.some(a=>a.id===f.acct)&&!b.card,'ตรวจบัญชีและยอดชำระ')
+  const t={id:txid,date:f.date,title:b.title,from:f.acct,n:amount,kind:loan?'pay':card?'move':'out',category:'บ้านและบิล'}
+  if(loan)t.loan=loan.id
+  if(card)t.to=card.id
+  if(b.ref&&!loan&&!card)t.sourcePayment=b.ref
+  check(!d.tx.some(x=>!x.history&&x.date===t.date&&x.from===t.from&&x.n===amount&&(x.title===t.title||(loan&&x.loan===loan.id)||(card&&x.to===card.id))),'มีรายการนี้แล้ว ตรวจประวัติก่อน')
+  mark.tx=t.id;mark.created=true
+  d.tx.push(t)
+ }
+ d.checks||=[];d.checks.push(mark)
+ validate(d)
+}
+export function undoBill(d,cycle,bill){
+ const mark=d.checks?.find(x=>x.cycle===cycle&&x.bill===bill)
+ check(mark,'แก้ไขได้เฉพาะบิลที่ติ๊กในสมุดนี้')
+ if(mark.created)d.tx=d.tx.filter(x=>x.id!==mark.tx)
+ d.checks=d.checks.filter(x=>x!==mark)
+ validate(d)
 }

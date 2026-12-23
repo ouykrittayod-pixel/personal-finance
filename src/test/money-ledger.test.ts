@@ -11,7 +11,7 @@ it('preserves the encrypted ledger and its calculations', () => {
 },20000)
 
 const chrome='/usr/bin/google-chrome'
-it.skipIf(!existsSync(chrome))('fits the six finance views on phones and desktop',()=>{
+it.skipIf(!existsSync(chrome))('fits all finance views on phones and desktop',()=>{
  const dir=mkdtempSync(join(tmpdir(),'money45-'))
  try{
   const file=(name:string)=>readFileSync('public/money/'+name,'utf8')
@@ -23,6 +23,7 @@ it.skipIf(!existsSync(chrome))('fits the six finance views on phones and desktop
    "for(view of Object.keys(nav)){render();if(document.body.scrollWidth>innerWidth+1||!main.querySelector('.columns'))throw Error(view)}",
    "for(const act of ['out','settings','plan','limits','loan','connect']){route(act);if(!pop.open)throw Error(act);pop.close()}",
    "if(!main.innerText.includes('12345678'))throw Error('version');if(!main.querySelector('[data-act=audit]'))throw Error('missing offline audit');conn={};render();if(!main.innerText.includes('ตรวจข้อมูลเดิมและสัญญาหนี้')||document.body.scrollWidth>innerWidth+1)throw Error('missing linked audit');comparison=reconcile(d,{'fin/debts':{data:{items:[{id:'q',name:'Test',model:'frozen'}]}}});reviewDebt(comparison.contracts[0]);if(!pop.open)throw Error('debt audit');pop.close();",
+   "readSource({'fin/bills':{data:{items:[{id:'demo',name:'ค่าไฟทดสอบ',amount:50,kind:'fixed'}]}},'fin/debts':{data:{items:[]}}});view='bills';render();if(!main.querySelector('.billbox')||document.body.scrollWidth>innerWidth+1)throw Error('checklist');route('bill:0');if(!pop.querySelector('[name=amount]'))throw Error('bill dialog');pop.close();route('out');pop.querySelector('.fast button').click();if(pop.querySelector('[name=title]').value!=='Sample')throw Error('expense shortcut');pop.close();",
    "document.title='PASS'}catch(err){document.title='FAIL '+err.message}"
   ].join('\n')
   const html=file('index.html').replace(/<link[^>]*>/gi,'').replace('</head>',()=>'<style>'+file('money.css')+'</style></head>').replace(/<script type="module"[^>]*><\/script>/,()=>'<script type="module">'+code+'\n'+checks+'</script>')

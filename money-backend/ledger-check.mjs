@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { portfolioAt, simulatePayoff, fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
+import { balance, overlayBills, markBill, undoBill, portfolioAt, simulatePayoff, fresh, position, forecast, validate, accrue, repeat, derive, seal, decrypt, transmit, read, salt, disk, id, reconcile } from '../public/money/ledger.js'
 const d=fresh()
 d.accounts=[{id:'a',title:'bank',open:100000},{id:'b',open:0,title:'card',type:'บัตรเครดิต'}]
 d.tx=[{id:'1',title:'transfer',kind:'move',date:'2024-01-01',n:30000,from:'a',to:'b'}]
@@ -82,6 +82,43 @@ assert.equal(restored.accounts[0].open,12100)
 await assert.rejects(transmit({},await seal(archived,keyA,salt2),a._w))
 assert.equal((await read({})).packet._w,b._w)
 
+// Two isolated clients share only the mock transport, not a live sheet.
+const billSource={'fin/bills':{data:{items:[
+ {id:'power',name:'Power',kind:'variable',amount:80,split:{myPct:0.5,payer:'reserve'}},
+ {id:'mobile',name:'Card charge',amount:30,viaCard:'card'},
+ {id:'oldbill',name:'Existing',amount:11}
+]}},'fin/config':{data:{payday:{day:25,holidays:[{date:'2026-12-25'}]}}},
+ 'cycles/2026-11':{data:{bills:{oldbill:{paid:true,date:'2026-11-26',amount:11}}}}}
+const baseline=JSON.stringify(billSource)
+const day65='2026-12-23',book65=portfolioAt(billSource,day65)
+assert.equal(book65.start,'2026-11-25')
+assert.equal(book65.next,'2026-12-24')
+assert.equal(book65.bills[0].cash,4000)
+const payment65={date:day65,acct:'a',amount:'39.50'}
+assert.throws(()=>markBill(restored,book65,book65.bills[2],payment65,'dup',day65))
+markBill(restored,book65,book65.bills[0],payment65,'electric',day65)
+assert.throws(()=>markBill(restored,book65,book65.bills[0],payment65,'dup',day65))
+markBill(restored,book65,book65.bills[1],{...payment65,acct:'tracked',amount:30},'card',day65)
+const p65=await seal(restored,keyA,salt2)
+await transmit({},p65,b._w)
+await transmit({},p65,b._w)
+const second65=validate(await decrypt((await read({})).packet,keyB))
+assert.equal(balance(second65,'a'),8150)
+const checked65=portfolioAt(overlayBills(billSource,second65),day65)
+assert.equal(checked65.bills.filter(x=>x.paid).length,3)
+assert.equal(checked65.bills[0].cash,3950)
+assert.equal(checked65.bills[1].cash,0)
+undoBill(second65,book65.cycle,'power')
+const undo65=await seal(second65,keyB,salt2)
+await transmit({},undo65,p65._w)
+const first65=validate(await decrypt((await read({})).packet,keyA))
+assert.equal(balance(first65,'a'),12100)
+assert.equal(first65.checks.length,1)
+first65.tx.push({id:'existing',kind:'out',from:'a',date:day65,n:3950,title:'Power'})
+markBill(first65,book65,book65.bills[0],{...payment65,acct:'reuse:existing'},'unused',day65)
+undoBill(first65,book65.cycle,'power')
+assert.equal(balance(first65,'a'),8150)
+assert.equal(JSON.stringify(billSource),baseline)
 const scope='https://example.org/personal-finance/money/'
 const listeners={},assets=new Set(),cache={addAll:requests=>requests.forEach(req=>assets.add(req.url)),match:r=>assets.has(r.url)?{ok:true}:null}
 globalThis.self={registration:{scope},addEventListener:(k,cb)=>listeners[k]=cb,skipWaiting:()=>{}}
