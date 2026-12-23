@@ -1,0 +1,34 @@
+/// <reference types="node" />
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { it, expect } from 'vitest'
+
+it('preserves the encrypted ledger and its calculations', () => {
+  expect(execFileSync(process.execPath,['money-backend/ledger-check.mjs'],{encoding:'utf8'})).toContain('LEDGER_OK')
+},20000)
+
+const chrome='/usr/bin/google-chrome'
+it.skipIf(!existsSync(chrome))('fits the six finance views on phones and desktop',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'money45-'))
+ try{
+  const file=(name:string)=>readFileSync('public/money/'+name,'utf8')
+  const code=['ledger.js','reports.js','money.js'].map(file).join('\n').replace(/^import .*$/gm,'').replaceAll('export ','').split('boot().catch')[0]
+  const checks=[
+   "try{gate(); d=fresh(); stored={packet:{}};",
+   "d.accounts.push({id:'a',title:'KBank บัญชีเงินเดือนและค่าใช้จ่ายประจำ',open:54139});",
+   "d.tx.push({id:'x',title:'Sample',kind:'out',n:2000,date:today(),from:'a'});",
+   "for(view of Object.keys(nav)){render();if(document.body.scrollWidth>innerWidth+1||!main.querySelector('.columns'))throw Error(view)}",
+   "for(const act of ['out','settings','plan','limits','loan','connect']){route(act);if(!pop.open)throw Error(act);pop.close()}",
+   "document.title='PASS'}catch(err){document.title='FAIL '+err.message}"
+  ].join('\n')
+  const html=file('index.html').replace(/<link[^>]*>/gi,'').replace('</head>',()=>'<style>'+file('money.css')+'</style></head>').replace(/<script type="module"[^>]*><\/script>/,()=>'<script type="module">'+code+'\n'+checks+'</script>')
+  const f=join(dir,'screen.html')
+  const frame=html.replaceAll('&','&amp;').replaceAll('"','&quot;')
+  writeFileSync(f,'<title>WAIT</title>'+[360,390,1180].map(w=>'<iframe width="'+w+'" height="830" srcdoc="'+frame+'"></iframe>').join('')+'<script>setTimeout(()=>document.title=Array.from(document.querySelectorAll("iframe"),x=>x.contentDocument.title).join(","),1600)</script>')
+  const dom=execFileSync(chrome,['--headless','--disable-gpu','--disable-background-networking','--virtual-time-budget=2200','--user-data-dir='+dir,'--dump-dom',pathToFileURL(f).href],{encoding:'utf8',maxBuffer:5000000,timeout:40000})
+  expect(dom.match(/<title>(.*?)<\/title>/)?.[1]).toBe('PASS,PASS,PASS')
+ }finally{rmSync(dir,{recursive:true,force:true,maxRetries:3})}
+},50000)

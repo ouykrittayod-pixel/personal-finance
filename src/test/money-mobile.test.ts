@@ -14,7 +14,7 @@ const chrome = '/usr/bin/google-chrome'
 it.skipIf(!existsSync(chrome) && !process.env.GITHUB_ACTIONS)('renders the money app at phone width with an isolated data source', () => {
   const dir = mkdtempSync(join(tmpdir(), 'money-mobile-'))
   try {
-    const html = readFileSync('public/money/index.html','utf8')
+    const html = readFileSync('public/money/legacy.html','utf8')
     const fixture = `<script>
     // Headless virtual time can skip paint frames. Use a timer for the fixture's render queue.
     window.requestAnimationFrame = f => setTimeout(()=>f(performance.now()),16)
