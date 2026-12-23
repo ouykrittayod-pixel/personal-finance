@@ -59,3 +59,13 @@ nav button.active{background:var(--wash)}
 .bars12 .principal{width:62%;max-width:24px}
 .bars12 small{white-space:nowrap;font-size:clamp(9px,2.5vw,12px);text-align:center}
 .masked .flow-total,.masked .bars12{visibility:hidden}
+
+.helper8{background:linear-gradient(118deg,var(--wash),var(--paper));border:1px solid color-mix(in srgb,var(--tone) 23%,var(--line))}
+.helper8 h2{display:flex;align-items:center;gap:8px}
+.helper8 h2:before{content:"";width:18px;height:20px;background:var(--tone);clip-path:polygon(50% 0,65% 34%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 34%)}
+.helper8 .row{border:none;margin:4px 0 10px}
+.helper8 .pair,.helper8 .between{flex-wrap:wrap}
+.helper8 .pair button{flex:1;min-height:45px;background:var(--paper);border:1px solid var(--line)}
+.hint8{padding:15px;border-radius:16px;color:var(--tone);background:var(--wash);font-weight:650}
+#ranking8 h2{margin-top:20px}
+#ranking8 .row b,#trial .row b{overflow-wrap:anywhere}
