@@ -1,4 +1,4 @@
-import {today,day,shift,sum,fresh,check,balance,accrue,repeat,validate,position,forecast,id,b64,un64,salt,derive,seal,decrypt,credentials,read,transmit,disk,reconcile} from './ledger.js'
+import {today,day,shift,sum,fresh,check,balance,accrue,repeat,validate,position,forecast,id,b64,un64,salt,derive,seal,decrypt,credentials,read,transmit,disk,reconcile,portfolioAt,simulatePayoff} from './ledger.js'
 import {download,excel,printTables} from './reports.js'
 const $=s=>document.querySelector(s),pop=$('dialog'),main=$('main'),fmt=(n)=> (n<0?'−':'')+'฿'+(Math.abs(n)/100).toLocaleString('en-US',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -61,6 +61,7 @@ async function accept(packet,data,base,connection=conn,K=key){
  const auth=connection?await seal(connection,K,packet.salt):null
  const next={stamp:id(),packet,auth,base}
  await disk(next,stored?.stamp||null)
+ if(connection!==conn){sourceBook=null;comparison=null}
  stored=next;d=data;conn=connection;key=K
 }
 async function change(fn){
@@ -76,10 +77,12 @@ async function sync(){
  if(dirty()){
   await transmit(conn,stored.packet,stored.base)
   await accept(stored.packet,d,stored.packet._w)
+  if(!sourceBook){const copy=await read(conn);if(copy.packet?._w===stored.base)readSource(copy.docs)}
  }else{
-  const {packet}=await read(conn)
+  const {packet,docs}=await read(conn)
   check(packet,'ไม่พบสมุดบนชีต ข้อมูลในเครื่องยังอยู่')
   if(packet._w!==stored.base)await accept(packet,await decrypt(packet,key),packet._w)
+  readSource(docs)
  }
  syncIssue=false
 }
@@ -117,6 +120,7 @@ function connect(pull=false){
    const K=await derive(f.pass,packet.salt),data=validate(await decrypt(packet,K))
    if(stored&&stored.packet._w!==packet._w)check(confirm('ใช้ข้อมูลบนชีต '+data.tx.length+' รายการ แทน '+d.tx.length+' รายการในเครื่องนี้? หากมีงานค้างให้ยกเลิกและสำรองก่อน'),'ยังไม่ได้แทนที่')
    await accept(packet,data,packet._w,c,K)
+   readSource(docs)
   }else{
    check(d&&f.create&&!pull,'ไม่พบสมุดเข้ารหัสบนชีต ไม่มีการเปลี่ยนข้อมูล')
    const K=await derive(f.pass,stored.packet.salt),draft=await decrypt(stored.packet,K)
@@ -189,16 +193,90 @@ function stats(){
 const columns=(l,r)=>'<div class="columns"><div class="stack">'+l+'</div><div class="stack">'+r+'</div></div>'
 let syncIssue=false,comparison
 const status=()=>!conn?'เก็บในเครื่อง':dirty()?'รอซิงก์':syncIssue?'ตรวจซิงก์อีกครั้ง':navigator.onLine?'บันทึกบนชีตแล้ว':'ออฟไลน์'
+let sourceBook
+function readSource(docs){
+ sourceBook=null
+ if(!docs['fin/debts']?.data?.items)return
+ try{
+  const result=portfolioAt(docs)
+  comparison=reconcile(d,docs)
+  sourceBook=result
+ }catch{sourceBook=null}
+}
+function overview(){
+ const p=position(d),plan=d.plan||{},now=today()
+ const rows=conn&&sourceBook?sourceBook.rows.filter(x=>![...d.accounts,...d.debts].some(y=>y.sourceDebt===x.ref)):[]
+ const debt=sum(rows,x=>x.n||0)
+ const salaryDay=plan.payDay||25
+ const payday=!plan.payDay&&conn&&sourceBook?sourceBook.payday:day(day(ym(),salaryDay)>now?ym():shift(ym(),1),salaryDay)
+ const days=Math.max(1,Math.round((Date.parse(payday)-Date.parse(now))/86400000))
+ const own=d.debts.map(l=>{
+  const a=accrue(d,l),paid=sum(d.tx.filter(t=>t.loan===l.id&&t.date.startsWith(ym())&&!t.extra&&!t.title.endsWith('โปะ')),t=>t.n)
+  const n=a.n+a.owed
+  return {title:l.title,n,pay:Math.min(l.payment,n),left:Math.min(n,Math.max(0,l.payment-paid)),due:day(ym(),l.day),rate:a.r/100}
+ }).filter(x=>x.n)
+ const calendar=[...rows,...own.map(x=>x.left?{...x,pay:x.left}:{...x,due:day(shift(ym(),1),+x.due.slice(-2))})].filter(x=>x.pay>0&&x.due).sort((a,b)=>a.due.localeCompare(b.due))
+ const rules=d.rules.filter(r=>r.enabled&&r.kind!=='in').map(r=>{
+  const due=day(ym(),r.day)
+  return {title:r.title,due:due>=now&&due>=r.next&&!d.tx.some(t=>t.id===r.id+'-'+ym())?due:day(shift(ym(),1),r.day),pay:r.n,next:r.next}
+ }).filter(x=>x.due>=x.next)
+ calendar.push(...rules);calendar.sort((a,b)=>a.due.localeCompare(b.due))
+ const reserve=sum(rows.filter(x=>x.due&&x.due.slice(0,7)<=ym()),x=>x.pay||0)
+ const buffer=(plan.otherPay||0)+(plan.spending||0)+(plan.saving||0)
+ const before=sum(calendar.filter(x=>x.due<payday),x=>x.pay)
+ const daily=Math.floor((p.cash-before-buffer)/days)
+ const due=sum(rows,x=>x.pay||0)+p.dues
+ const warning=conn&&(!sourceBook||syncIssue)?'รอซิงก์ · ยอดอาจไม่ครบ':rows.some(x=>x.n==null)?'ยังมียอดรอตรวจ · รวมเฉพาะที่ทราบ':'ประมาณจากข้อมูลที่บันทึก'
+ return {rows,own,calendar,payday,days,before,buffer,daily,reserve,warning,...p,worth:p.worth-debt,debt:p.debt+debt,dues:due}
+}
+function debtPanel(full=false){
+ const p=overview(),show=n=>hidden?'••••':fmt(n)
+ const alerts=p.calendar.filter(x=>x.due<=new Date(Date.parse(today())+7*86400000).toISOString().slice(0,10))
+ const lines=p.rows.map(x=>{
+  const i=comparison?.contracts.findIndex(c=>c.ref===x.ref)
+  const sub=[x.due?(x.estimated?'วางแผน ':'ครบ ')+thai(x.due):'',x.pay?show(x.pay):'',x.periods&&x.periods<=600?'≈ '+x.periods+' งวด':'',x.remark].filter(Boolean).join(' · ')
+  return row(x.title,x.n==null?'รอตรวจ':show(x.n),sub,'source:'+i)+(x.progress!=null?'<progress aria-label="สัดส่วนที่ชำระตั้งแต่ยอดอ้างอิง" max="100" value="'+x.progress+'"></progress>':'')
+ }).join('')
+ return card('หนี้และเงินคงเหลือ',row('หนี้ที่ทราบ',show(p.debt),p.warning)+row('ทรัพย์สินสุทธิประมาณ',show(p.worth),'รวมสินทรัพย์อื่น หักหนี้ที่ทราบครั้งเดียว')+
+ row(p.daily<0?'ขาดก่อนเงินออก':'ใช้ได้ต่อวัน',show(p.daily<0?p.before+p.buffer-p.cash:p.daily),'ถึงก่อน '+thai(p.payday)+' · กันตามแผนที่ทราบ')+
+ (alerts.length?row('เลยกำหนดหรือภายใน 7 วัน',alerts.length+' รายการ','รวมวันที่วางแผน · แตะดูปฏิทิน','budget'):'')+
+ '<small>ไม่รวมยอดค้างแยกและค่าปรับที่ยังไม่ยืนยัน ตรวจรายการประจำที่ซ้ำกับบิล</small>'+btn('วางแผนเงินเดือนและโปะหนี้','budget','soft full'),full?'':btn('ดูหนี้','debt','link'))+
+ (full&&lines?card('สัญญาจากชีต · '+p.rows.length,lines+'<small>แถบแสดงสัดส่วนชำระเทียบยอดอ้างอิง ยอดประมาณตามรอบล่าสุด ไม่ใช่ยอดปิดบัญชี</small>'):'')
+}
+function budget(){
+ const p=overview(),v=d.plan||{}
+ const bills=p.calendar.map(x=>row(x.title,fmt(x.pay),(x.due<today()?'ตรวจงวดที่ผ่านมา · ':'')+(x.estimated?'วางแผน ':'')+thai(x.due))).join('')
+ const inputs=money('salary','เงินเดือนสุทธิ', (v.salary||0)/100,0)+input('payDay','วันที่เงินออก · 0 ใช้รอบชีตหรือวันที่ 25','number',v.payDay||0,'required min="0" max="31" step="1"')+money('saving','เงินที่ต้องการกันออมต่อเดือน',(v.saving||0)/100,0)+money('boost','ลองโปะเพิ่มต่อเดือน',(v.boost||0)/100,0)
+ modal('แผนเงินเดือน',row('วันเงินออกถัดไป',thai(p.payday))+row('บิลก่อนเงินออก',fmt(p.before))+row('งบอื่น ค่างวดอื่น และเงินออม',fmt(p.buffer))+
+ head('ปฏิทินบิลและงวดถัดไป')+(bills||'<p>ยังไม่มีวันที่ชำระ</p>')+
+ head('จัดสรรทุกเดือน')+inputs+'<small>ใช้คำนวณแผนเท่านั้น ไม่มีการโอนเงินหรือบันทึกรายการอัตโนมัติ</small>',async f=>{
+  await change(copy=>{copy.plan||={};Object.assign(copy.plan,{salary:cents(f.salary),payDay:+f.payDay,saving:cents(f.saving),boost:cents(f.boost)})})
+  setTimeout(strategy,0)
+ },'บันทึกและเปรียบเทียบแผน')
+}
+function strategy(){
+ const p=overview(),v=d.plan||{},items=[...p.rows,...p.own].filter(x=>x.n>0&&x.pay>0)
+ const spend=(v.spending||0)+sum(d.rules.filter(x=>x.enabled&&x.kind!=='in'),x=>x.n)
+ const free=(v.salary||0)+(v.extraIncome||0)-p.dues-spend-(v.saving||0)-(v.boost||0)
+ const result=(name,extra,highest)=>{
+  const a=simulatePayoff(items,extra,highest)
+  return a?row(name,thai(shift(ym(),a.months-1),true),a.months+' งวด · ดอก/ค่าธรรมเนียม ≈ '+fmt(a.interest)+(a.first?' · โปะ '+a.first:'')):row(name,'ประเมินไม่ได้','ไม่มีงวดหรือเกิน 50 ปี')
+ }
+ modal('แผนปลดหนี้',row('รายได้ต่อเดือน',fmt((v.salary||0)+(v.extraIncome||0)))+row('กันจ่ายหนี้',fmt(p.dues))+row('รายจ่ายประจำและงบอื่น',fmt(spend))+row('ออมและโปะเพิ่ม',fmt((v.saving||0)+(v.boost||0)))+row(free<0?'งบขาด':'เงินเหลือ',fmt(free),p.warning)+head('จำลอง '+items.length+' สัญญา')+
+ result('ไม่โปะเพิ่ม · ดอกสูงก่อน',0,true)+result('Snowball · ยอดน้อยก่อน',v.boost||0,false)+result('Avalanche · ดอกสูงก่อน',v.boost||0,true)+
+ '<p>ประมาณด้วยอัตราปัจจุบันหาร 12 งบผ่อนคงที่ โอนงบงวดที่จบไปหนี้ถัดไป ไม่กู้เพิ่ม เริ่มเดือนนี้ เฉพาะสัญญาที่ทราบยอดและค่างวด ไม่รวมบัตรในสมุด ค่าปรับและยอดค้างแยก</p>'+btn('แก้แผน','budget','soft full'))
+}
+
 function hero(){
- const first=forecast(d)[0],cash=position(d).cash,held=first.spent+first.paid,free=cash-held
+ const first=forecast(d)[0],cash=position(d).cash,held=first.spent+first.paid+overview().reserve+overview().buffer,free=cash-held
  const show=n=>hidden?'••••':fmt(n)
- return `<section class="hero">${landscape()}<div class="between"><span>ใช้ได้หลังกันภาระเดือนนี้</span>${btn(hidden?'แสดงยอด':'ซ่อนยอด','hide','icon','eye')}</div><div class="big">${show(free)}</div><button class="why" data-act="why">คิดจากรายการที่บันทึกไว้ ${icon('next')}</button><div class="split"><div><small>ยอดรวมวันนี้</small>${show(cash)}</div><div><small>กันไว้จ่าย</small>${show(held)}</div></div></section>`
+ return `<section class="hero">${landscape()}<div class="between"><span>เหลือหลังกันงบที่ทราบเดือนนี้</span>${btn(hidden?'แสดงยอด':'ซ่อนยอด','hide','icon','eye')}</div><div class="big">${show(free)}</div><button class="why" data-act="why">คิดจากรายการที่บันทึกไว้ ${icon('next')}</button><div class="split"><div><small>ยอดรวมวันนี้</small>${show(cash)}</div><div><small>กันไว้จ่าย</small>${show(held)}</div></div></section>`
 }
 function home(){
  const feed=card('รายการล่าสุด',records(monthList().slice(0,5)),btn('ดูทั้งหมด','list','link','next'))
  const first=forecast(d)[0]
  const shortcut=conn&&d.debts.length===0?btn('ตรวจสัญญาหนี้จากแอปเดิม','audit','soft full','list'):''
- return columns(hero()+actions()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
+ return columns(hero()+actions()+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
 }
 function list(){
  const tabs=[['all','ทั้งหมด'],...Object.entries(kinds).slice(0,4)]
@@ -215,7 +293,7 @@ function debts(){
   const x=accrue(d,l),pct=Math.floor(100*(l.n-x.n)/l.n)
   return `<button class="loan" data-act="detail:${l.id}"><span class="between"><strong>${esc(l.title)}</strong><b>${fmt(x.n+x.owed)}</b></span><progress max="100" value="${pct}"></progress><small>คืนเงินต้น ${pct}% · ${x.r}% ต่อปี · ทุกวันที่ ${l.day}</small></button>`
  }).join('')
- return columns(btn('ดูสัญญาเดิมจากชีต','portfolio','soft full','list')+card('ยอดหนี้ในสมุดนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
+ return columns(debtPanel(true)+btn('ดูสัญญาเดิมจากชีต','portfolio','soft full','list')+card('ยอดหนี้ในสมุดนี้',(!d.debts.length?'<p class="risk">ยังไม่มีสัญญาในสมุดนี้ ยอดรวมอาจไม่ครบ</p>':'')+'<div class="figure">'+fmt(totals.debt)+'</div>'+row('ยอดบัตรเครดิต',fmt(totals.card))+row('ค่างวดต่อเดือน',fmt(totals.dues),'ตามสัญญาและค่าที่ระบุในแผน'))+card('สัญญาของฉัน',loans||'<p>เพิ่มเฉพาะสินเชื่อที่ไม่ซ้ำกับบัญชีบัตร</p>',btn('เพิ่มหนี้','loan','link','plus')),card('ประวัติการจ่าย',records(d.tx.filter(t=>t.loan).sort((a,b)=>b.date.localeCompare(a.date)))))
 }
 function detail(l){
  const x=accrue(d,l),pct=Math.round(100*(l.n-x.n)/l.n)
@@ -224,8 +302,8 @@ function detail(l){
  modal(l.title,'<div class="figure">'+fmt(x.n+x.owed)+'</div><progress max="100" value="'+pct+'"></progress><small>คืนเงินต้น '+pct+'% · วันครบกำหนดตามปฏิทิน '+thai(next)+'</small>'+row('เงินต้นเริ่มต้น',fmt(l.n),thai(l.start))+row('เงินต้นเหลือ',fmt(x.n))+row('ดอกค้างถึงวันนี้',fmt(x.owed),x.r+'% ต่อปี')+row('ค่างวด',fmt(l.payment))+l.steps.map(r=>row(thai(r.date),r.rate+'%')).join('')+'<div class="pair">'+btn('แก้สัญญา','loan:'+l.id)+(x.n+x.owed?btn('จ่าย / โปะ','pay:'+l.id,'solid'):'จ่ายครบแล้ว')+'</div>'+x.rows.reverse().map(r=>row(thai(r.date),fmt(r.n),'ต้น '+fmt(r.principal)+' · ดอก '+fmt(r.fee),'txn:'+r.id)).join(''))
 }
 function snapshot(){
- const p=position(d),inc=monthly(ym(),'in')
- return card('ฐานะวันนี้',row('ทรัพย์สินสุทธิ',fmt(p.worth),'ตามยอดและมูลค่าที่บันทึก')+row('หนี้รวม',fmt(p.debt),'รวมบัตร '+fmt(p.card))+row('ภาระหนี้ต่อรายได้',inc?(p.dues*100/inc).toFixed(1)+'%':'ไม่มีรายรับ','ค่างวด '+fmt(p.dues)+' ÷ รายรับเดือนนี้ '+fmt(inc)),btn('ปรับแผน','plan','link'))
+ const p=overview(),inc=monthly(ym(),'in')
+ return card('ฐานะวันนี้',row('ทรัพย์สินสุทธิ',fmt(p.worth),p.warning)+row('หนี้รวม',fmt(p.debt),'รวมบัตร '+fmt(p.card))+row('ภาระหนี้ต่อรายได้',inc?(p.dues*100/inc).toFixed(1)+'%':'ไม่มีรายรับ','ค่างวด '+fmt(p.dues)+' ÷ รายรับเดือนนี้ '+fmt(inc)),btn('ปรับแผน','plan','link'))
 }
 function breakdown(){
  return cats.map((g,i)=>({g,i,n:sum(monthList().filter(t=>t.kind==='out'&&category(t)===g),t=>t.n),cap:d.plan?.limits?.[g]||0})).sort((a,b)=>b.n-a.n)
@@ -244,10 +322,10 @@ function warning(rows){
 function projection(){
  const rows=forecast(d),max=Math.max(1,...rows.map(x=>x.cash)),min=Math.min(0,...rows.map(x=>x.cash)),y=n=>12+(max-n)/(max-min)*102
  const points=rows.map((x,i)=>i*30+','+y(x.cash)).join(' ')
- return card('คาดการณ์ 12 เดือน',`<div id="point">${row(thai(rows[12].m,true),fmt(rows[12].cash),'เงินปลายเดือน')}</div><svg class="trend" viewBox="-7 0 374 125" role="img" aria-label="แนวโน้มเงินคงเหลือ"><polygon points="0,120 ${points} 360,120" fill="currentColor" opacity=".10"/><path d="M0 ${y(0)}H360" stroke="currentColor" opacity=".4" stroke-dasharray="3 4"/><polyline fill="none" points="${points}" stroke="currentColor" stroke-width="3"/>${rows.map((x,i)=>`<g data-act="point:${i}"><circle cx="${i*30}" cy="${y(x.cash)}" r="4" fill="${x.cash<0?'var(--red)':'currentColor'}"/><circle cx="${i*30}" cy="${y(x.cash)}" r="13" fill="transparent"/></g>`).join('')}</svg><input type="range" aria-label="เลือกเดือนคาดการณ์" min="0" max="12" value="12" id="slider">${warning(rows)}<div class="pair">${btn('ปรับแผน','plan')+btn('ลองซื้อ / ผ่อน','trial','solid')}</div><details><summary>ยอดรายเดือนและวิธีคำนวณ</summary><p>นับรายการประจำและค่างวดค้างของเดือนนี้ ตั้งแต่เดือนหน้าหักรายจ่ายเสริมต้นเดือนและบวกรายได้เสริมสิ้นเดือน วันเดียวกันหักรายจ่ายก่อน</p>${rows.map(x=>row(thai(x.m,true),fmt(x.cash),'รับ '+fmt(x.income)+' · จ่าย '+fmt(x.spent)+' · หนี้ '+fmt(x.paid))).join('')}</details>`)
+ return card('คาดการณ์ 12 เดือน',`<small>เฉพาะสมุดและแผนเดิม ไม่รวมสัญญาจากชีตหรือแผนโปะ</small><div id="point">${row(thai(rows[12].m,true),fmt(rows[12].cash),'เงินปลายเดือน')}</div><svg class="trend" viewBox="-7 0 374 125" role="img" aria-label="แนวโน้มเงินคงเหลือ"><polygon points="0,120 ${points} 360,120" fill="currentColor" opacity=".10"/><path d="M0 ${y(0)}H360" stroke="currentColor" opacity=".4" stroke-dasharray="3 4"/><polyline fill="none" points="${points}" stroke="currentColor" stroke-width="3"/>${rows.map((x,i)=>`<g data-act="point:${i}"><circle cx="${i*30}" cy="${y(x.cash)}" r="4" fill="${x.cash<0?'var(--red)':'currentColor'}"/><circle cx="${i*30}" cy="${y(x.cash)}" r="13" fill="transparent"/></g>`).join('')}</svg><input type="range" aria-label="เลือกเดือนคาดการณ์" min="0" max="12" value="12" id="slider">${warning(rows)}<div class="pair">${btn('ปรับแผน','plan')+btn('ลองซื้อ / ผ่อน','trial','solid')}</div><details><summary>ยอดรายเดือนและวิธีคำนวณ</summary><p>นับรายการประจำและค่างวดค้างของเดือนนี้ ตั้งแต่เดือนหน้าหักรายจ่ายเสริมต้นเดือนและบวกรายได้เสริมสิ้นเดือน วันเดียวกันหักรายจ่ายก่อน</p>${rows.map(x=>row(thai(x.m,true),fmt(x.cash),'รับ '+fmt(x.income)+' · จ่าย '+fmt(x.spent)+' · หนี้ '+fmt(x.paid))).join('')}</details>`)
 }
 function chart(){
- return columns(snapshot()+categories(),projection()+card('รายงาน '+thai(m,true),'<div class="pair">'+btn('Excel','excel','soft','save')+btn('พิมพ์ / PDF','pdf','soft','save')+'</div><small>รายงานไม่เข้ารหัส เก็บในที่ส่วนตัว</small>'))
+ return columns(snapshot()+btn('เปรียบเทียบแผนปลดหนี้','strategy','soft full')+categories(),projection()+card('รายงาน '+thai(m,true),'<div class="pair">'+btn('Excel','excel','soft','save')+btn('พิมพ์ / PDF','pdf','soft','save')+'</div><small>รายงานไม่เข้ารหัส เก็บในที่ส่วนตัว</small>'))
 }
 const models={monthly_interest:'สินเชื่อดอกเบี้ยรายเดือน',schedule:'ตารางผ่อนเฉพาะสัญญา',revolving:'วงเงินหมุนเวียน',installment:'ผ่อนสินค้า',statement:'ใบแจ้งยอด',frozen:'หนี้หยุดดอก',limit:'วงเงิน'}
 async function audit(onlyDebts=false){
@@ -255,6 +333,7 @@ async function audit(onlyDebts=false){
  check(!dirty(),'กรุณาซิงก์รายการที่ค้างก่อนตรวจ')
  const {packet,docs}=await read(conn)
  check(packet?._w===stored.packet._w,'ข้อมูลคนละรุ่น กดซิงก์ก่อนตรวจ')
+ readSource(docs)
  comparison=reconcile(d,docs)
  const {contracts,balances,hasAccounts,hasDebts,matched,missing,skipped,unmatched}=comparison
  const accountRows=balances.map(x=>row(x.title,Number.isSafeInteger(x.open)?fmt(x.open):'ตรวจยอดเดิม',!x.match?'ไม่พบชื่อในสมุด':x.open===x.match.open?'ยอดตั้งต้นตรงกัน':'ยอดตั้งต้นในสมุด '+fmt(x.match.open))).join('')
@@ -276,7 +355,12 @@ function reviewDebt(source){
  const existing=[...d.debts,...d.accounts.filter(a=>a.type==='บัตรเครดิต')]
  const candidates=existing.filter(a=>!a.sourceDebt||a.sourceDebt===source.ref)
  const o=source.original||{}
+ const calc=sourceBook?.rows.find(x=>x.ref===source.ref)
  const body='<p>'+esc(models[source.model]||'สัญญาเดิม')+'</p>'+
+ (calc?row('ยอดประมาณตามรอบล่าสุด',calc.n==null?'รอตรวจ':fmt(calc.n),calc.remark)+
+ (calc.interest!=null?row('ดอกและค่าธรรมเนียมประมาณต่องวด',fmt(calc.interest)):'')+
+ (calc.arrears?row('ยอดค้างแยกตามข้อมูลเดิม',fmt(calc.arrears),'ยังไม่บวกซ้ำในยอดรวม'):'')+
+ (calc.due?row(calc.estimated?'วันวางแผนจ่าย':'วันครบกำหนด',thai(calc.due),calc.pay?fmt(calc.pay):''):''):'')+
  (Number.isSafeInteger(o.principal)?row('เงินต้นที่บันทึกไว้',fmt(o.principal),o.cycle?'รอบ '+o.cycle:'ไม่ระบุรอบ'):'')+
  (Number.isSafeInteger(o.payment)?row('ค่างวดที่บันทึกไว้',fmt(o.payment)):'')+
  (Number.isFinite(o.annualRate)?row('ดอกเบี้ยต่อปี',o.annualRate+'%'):'')+
@@ -284,7 +368,7 @@ function reviewDebt(source){
  head('ประวัติจากรอบบัญชีเดิม')+
  (source.payments?.map(p=>row(thai(p.date),fmt(p.n),p.extra?'จ่ายนอกรอบ':'ชำระตามบิล')).join('')||'<small>ไม่พบรายการชำระที่มีวันที่และยอดในรอบที่อ่านได้</small>')+
  '<small>แสดงเพื่อเทียบเท่านั้น ไม่หักเงินซ้ำ ไม่รวมใบเสร็จเป็นรายการเพิ่ม</small>'+
- '<p>ข้อมูลอ้างอิงจากชีตเดิม ยังไม่ได้คำนวณยอดคงเหลือวันนี้</p>'+
+ '<p>ยอดประมาณจากชีตเดิม ตรวจใบแจ้งก่อนชำระ</p>'+
  (source.model==='monthly_interest'?'<p class="risk">สัญญารายเดือนใช้วิธีคิดดอกเบี้ยต่างจากแบบรายวัน 365 วัน จึงไม่แปลงอัตโนมัติ</p>':'')+
  (candidates.length?'<small>จับคู่เฉพาะหนี้เดียวกันที่มีในสมุดแล้ว การจับคู่ไม่เปลี่ยนยอดหรือประวัติชำระ</small>':'')
  const add=btn('กลับไปดูสัญญาทั้งหมด','backcontracts','soft full')
@@ -437,7 +521,6 @@ function route(act){
  case 'sync':return run(async()=>{try{await sync();toast('ซิงก์แล้ว')}finally{render()}})
  case 'disconnect':if(confirm('หยุดซิงก์โดยเก็บสมุดในเครื่องและบนชีตไว้?'))return run(async()=>{await accept(stored.packet,d,null,null);render()});return
  case 'audit':if(!conn)return connect();return run(audit)
- case 'review':return reviewDebt(comparison.contracts[+i])
  case 'portfolio':if(!conn)return connect();return run(()=>audit(true))
  case 'backcontracts':return portfolio()
  case 'settings':return settings()
@@ -445,9 +528,12 @@ function route(act){
  case 'next':if(m<ym())m=shift(m,1);break
  case 'now':m=ym();break
  case 'hide':hidden=!hidden;break
+ case 'budget':return budget()
+ case 'strategy':return strategy()
+ case 'source':case 'review':return reviewDebt(comparison.contracts[+i])
  case 'why':{
   const x=forecast(d)[0]
-  return modal('เงินใช้ได้เดือนนี้',row('ยอดบัญชีรวมบัตร',fmt(position(d).cash))+row('รายจ่ายประจำที่เหลือ',fmt(-x.spent))+row('ค่างวดที่เหลือ',fmt(-x.paid))+row('เหลือใช้',fmt(position(d).cash-x.paid-x.spent))+'<p>ไม่รวมรายรับในอนาคต งบรายหมวด หรือค่าใช้จ่ายที่ยังไม่ได้ใส่ในรายการประจำและสัญญา ตรวจว่าหนี้จากแอปเดิมครบก่อนใช้ยอดนี้</p>')
+  return modal('เงินใช้ได้เดือนนี้',row('ยอดบัญชีรวมบัตร',fmt(position(d).cash))+row('รายจ่ายประจำที่เหลือ',fmt(-x.spent))+row('ค่างวดที่เหลือ',fmt(-x.paid))+row('ภาระจากชีต',fmt(-overview().reserve))+row('งบอื่นและออม',fmt(-overview().buffer))+row('เหลือใช้',fmt(position(d).cash-x.paid-x.spent-overview().reserve-overview().buffer),overview().warning)+'<p>ไม่รวมรายรับในอนาคต งบรายหมวด หรือค่าใช้จ่ายที่ยังไม่ได้ใส่ในรายการประจำและสัญญา ตรวจว่าหนี้จากแอปเดิมครบก่อนใช้ยอดนี้</p>')
  }
  case 'new':return modal('บันทึกรายการ',actions())
  case 'account':return editAccount(d.accounts.find(x=>x.id===i))
