@@ -22,7 +22,7 @@ it.skipIf(!existsSync(chrome))('fits the six finance views on phones and desktop
    "d.tx.push({id:'x',title:'Sample',kind:'out',n:2000,date:today(),from:'a'});",
    "for(view of Object.keys(nav)){render();if(document.body.scrollWidth>innerWidth+1||!main.querySelector('.columns'))throw Error(view)}",
    "for(const act of ['out','settings','plan','limits','loan','connect']){route(act);if(!pop.open)throw Error(act);pop.close()}",
-   "if(!main.innerText.includes('12345678'))throw Error('version');conn={};comparison=reconcile(d,{'fin/debts':{data:{items:[{id:'q',name:'Test',model:'frozen'}]}}});reviewDebt(comparison.contracts[0]);if(!pop.open)throw Error('debt audit');pop.close();",
+   "if(!main.innerText.includes('12345678'))throw Error('version');if(!main.querySelector('[data-act=audit]'))throw Error('missing offline audit');conn={};render();if(!main.innerText.includes('ตรวจข้อมูลเดิมและสัญญาหนี้')||document.body.scrollWidth>innerWidth+1)throw Error('missing linked audit');comparison=reconcile(d,{'fin/debts':{data:{items:[{id:'q',name:'Test',model:'frozen'}]}}});reviewDebt(comparison.contracts[0]);if(!pop.open)throw Error('debt audit');pop.close();",
    "document.title='PASS'}catch(err){document.title='FAIL '+err.message}"
   ].join('\n')
   const html=file('index.html').replace(/<link[^>]*>/gi,'').replace('</head>',()=>'<style>'+file('money.css')+'</style></head>').replace(/<script type="module"[^>]*><\/script>/,()=>'<script type="module">'+code+'\n'+checks+'</script>')
