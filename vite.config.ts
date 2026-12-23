@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
@@ -86,6 +87,13 @@ export default defineConfig(({ mode }) => {
     base,
     define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion) },
     plugins: [
+      {
+        name: 'money-ocr-assets',
+        apply: 'build',
+        writeBundle() {
+          execFileSync(process.execPath, ['money-backend/ocr-assets.mjs'], { stdio: 'inherit' })
+        },
+      },
       contentSecurityPolicy(),
       react(),
       tailwindcss(),
