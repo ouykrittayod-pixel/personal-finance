@@ -394,13 +394,18 @@ function overview(){
   const n=a.n+a.owed
   return {title:l.title,n,pay:Math.min(l.payment,n),left:Math.min(n,Math.max(0,l.payment-paid)),due:day(ym(),l.day),rate:a.r/100}
  }).filter(x=>x.n)
- const calendar=[...rows,...own.map(x=>x.left?{...x,pay:x.left}:{...x,due:day(shift(ym(),1),+x.due.slice(-2))})].filter(x=>x.pay>0&&x.due).sort((a,b)=>a.due.localeCompare(b.due))
+ const calendar=[...own.map(x=>x.left?{...x,pay:x.left}:{...x,due:day(shift(ym(),1),+x.due.slice(-2))})].filter(x=>x.pay>0&&x.due).sort((a,b)=>a.due.localeCompare(b.due))
  const rules=d.rules.filter(r=>r.enabled&&r.kind!=='in').map(r=>{
   const due=day(ym(),r.day)
   return {title:r.title,due:due>=now&&due>=r.next&&!d.tx.some(t=>t.id===r.id+'-'+ym())?due:day(shift(ym(),1),r.day),pay:r.n,next:r.next}
  }).filter(x=>x.due>=x.next)
  const currentBills=conn&&sourceBook?cycleBook(sourceBook.current).bills:[]
- const cashBills=currentBills.filter(b=>!b.ref&&!b.paid&&b.cash>0&&!d.rules.some(r=>r.enabled&&r.kind==='out'&&r.title===b.title))
+ const cashBills=currentBills.filter(b=>!b.ref&&!b.card&&!b.paid&&b.cash>0&&!d.rules.some(r=>r.enabled&&r.kind==='out'&&r.title===b.title))
+ for(const debt of rows){
+  const matched=currentBills.filter(b=>b.ref===debt.ref)
+  if(!matched.length&&debt.pay>0&&debt.due)calendar.push(debt)
+  for(const bill of matched)if(!bill.paid&&!bill.card&&bill.cash>0)calendar.push({title:bill.title,due:bill.due||today(),pay:bill.cash,estimated:bill.estimated||!bill.due})
+ }
  calendar.push(...rules,...cashBills.map(b=>({title:b.title,due:b.due||today(),pay:b.cash,estimated:!b.due})));calendar.sort((a,b)=>a.due.localeCompare(b.due))
  const pendingBills=currentBills.filter(b=>!b.paid&&!b.card)
  const reserve=sum(pendingBills,b=>b.cash||0)
