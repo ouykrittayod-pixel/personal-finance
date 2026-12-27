@@ -69,3 +69,20 @@ nav button.active{background:var(--wash)}
 .hint8{padding:15px;border-radius:16px;color:var(--tone);background:var(--wash);font-weight:650}
 #ranking8 h2{margin-top:20px}
 #ranking8 .row b,#trial .row b{overflow-wrap:anywhere}
+
+nav button[data-act=more20]{display:none}
+.wallet20{display:grid;gap:12px;margin-block:12px}
+.wallet20 .row{background:linear-gradient(115deg,var(--wash),var(--paper));padding:18px 14px;border:1px solid var(--line);border-radius:19px;flex-wrap:wrap;min-height:106px;align-content:center}
+.wallet20 .grow{min-width:50%}
+.wallet20 .row b{margin-left:auto;font-size:1.26rem;overflow-wrap:anywhere}
+.wallet20 .credit20{background:linear-gradient(120deg,color-mix(in srgb,var(--c4) 17%,var(--paper)),var(--paper))}
+.wallet20 .credit20 b{color:var(--red)}
+#answer20{overflow-wrap:anywhere}
+@media(max-width:1020px){
+ nav button:is([data-act=debt],[data-act=chart],[data-act=cloud]){display:none}
+ nav button[data-act=more20]{display:flex}
+ nav button{font-size:clamp(11px,3.3vw,14px)}
+ nav button.active{box-shadow:inset 0 3px var(--tone)}
+ .panel{border-radius:21px;box-shadow:0 4px 16px #10262706}
+ .title h1{font-size:1.4rem}
+}
