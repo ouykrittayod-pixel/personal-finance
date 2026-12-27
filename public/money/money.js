@@ -244,6 +244,11 @@ function cycleBook(cycle){
   }
   const edit=d.billDates?.[cycle+'|'+x.id]
   if(edit)x.due=edit
+  const parts=d.tx.filter(t=>t.partBill===x.id&&t.partCycle===cycle&&!t.history)
+  if(parts.length){
+   x.partial=sum(parts,t=>t.n)
+   if(!x.paid&&x.cash!=null)x.cash=Math.max(0,x.cash-x.partial)
+  }
   return x
  })
  return {...base,bills}
@@ -333,10 +338,10 @@ function billDialog(i,cycle=billPeriod||sourceBook.current){
    (conflict?'<p class="risk">พบการติ๊กทั้งสองระบบ แสดงยอดเดิมจากชีต ตรวจรายการในสมุดก่อนยกเลิก</p>':'')+
    (mark?(t?row(accountName(t.from),fmt(t.n),mark.created?'สร้างจากบิล':'ใช้รายการเดิม'):'<p>ติ๊กสถานะเท่านั้น</p>')+btn('ยกเลิกการติ๊ก','unbill:'+i,'soft full'):'<p>จ่ายแล้วในแอปเดิม ไม่หักเงินซ้ำ</p>'))
  }
- const schedule=btn(b.due?'แก้วันครบกำหนด · '+thai(b.due):'เพิ่มวันครบกำหนด','billdate:'+i,'soft full')
+ const schedule=(b.partial?row('จ่ายบางส่วนแล้ว',fmt(b.partial),'ยอดด้านล่างคือส่วนที่เหลือ'):'')+btn(b.due?'แก้วันครบกำหนด · '+thai(b.due):'เพิ่มวันครบกำหนด','billdate:'+i,'soft full')
  if(book.start>today())return modal(b.title,row('ยอดตามแผน',b.gross==null?'รอยอด':fmt(b.gross),'เริ่มบันทึกได้ '+thai(book.start))+schedule)
  const options=b.card?[]:d.accounts.map(a=>[a.id,a.title+' · '+fmt(balance(d,a.id))])
- if(!b.ref&&!b.card)for(const t of d.tx.filter(t=>!t.history&&t.kind==='out'&&t.date>=book.start&&t.date<book.next&&!d.checks?.some(x=>x.tx===t.id)))options.push(['reuse:'+t.id,'ใช้รายการเดิม · '+thai(t.date)+' '+t.title+' '+fmt(t.n)])
+ if(!b.ref&&!b.card)for(const t of d.tx.filter(t=>!t.history&&!t.partBill&&t.kind==='out'&&t.date>=book.start&&t.date<book.next&&!d.checks?.some(x=>x.tx===t.id)))options.push(['reuse:'+t.id,'ใช้รายการเดิม · '+thai(t.date)+' '+t.title+' '+fmt(t.n)])
  if(b.card||!b.ref)options.push(['tracked','ติ๊กอย่างเดียว · ไม่หักเงิน'])
  if(!options.length)return editAccount()
  const dt=today()<book.next?today():new Date(Date.parse(book.next)-86400000).toISOString().slice(0,10)
@@ -344,7 +349,7 @@ function billDialog(i,cycle=billPeriod||sourceBook.current){
  (b.card?'<p>ตัดผ่านบัตร บันทึกสถานะเท่านั้นเพื่อไม่หักเงินสดซ้ำ</p>':'<p>เลือกบัญชีเพื่อหักเงินจริงในสมุด หรือใช้รายการเดิมที่ตรงกันถ้ามี</p>')+
  (b.split!=null?row('เต็มบิล',b.gross==null?'ไม่ระบุ':fmt(b.gross),'ใส่เฉพาะยอดที่คุณจ่ายจริง'):'')+
  money('amount','จ่ายจริง (บาท)',(b.card?b.gross:b.cash)==null?'':(b.card?b.gross:b.cash)/100,0)+
- select('acct','บันทึกด้วย',options,b.card||b.cash===0?'tracked':'')+
+ (!b.card&&b.cash>0?select('finish','สถานะหลังจ่าย',[['full','ปิดบิล'],['part','จ่ายบางส่วน · คงยอดที่เหลือ']],'full'):'')+select('acct','บันทึกด้วย',options,b.card||b.cash===0?'tracked':'')+
  input('date','วันที่จ่าย','date',dt,'required min="'+book.start+'" max="'+dt+'"'),async f=>{
   check(!syncIssue,'ตรวจการซิงก์ก่อนบันทึกบิล')
   if(!f.acct.startsWith('reuse:')&&f.acct!=='tracked'&&d.tx.some(x=>x.from===f.acct&&x.date===f.date&&x.n===cents(f.amount)))check(confirm('มีรายการยอดเดียวกันในวันนี้ ตรวจแล้วว่าเป็นคนละรายการหรือไม่?'),'ยกเลิกแล้ว')
@@ -352,7 +357,13 @@ function billDialog(i,cycle=billPeriod||sourceBook.current){
   await change(copy=>{
    markBill(copy,book,b,f,id())
    const mark=copy.checks.at(-1)
-   if(proof)mark.file=proof
+   if(f.finish==='part'){
+    check(mark.created&&mark.amount>0&&mark.amount<b.cash,'เลือกบัญชีและระบุยอดน้อยกว่ายอดคงเหลือ')
+    const t=copy.tx.find(x=>x.id===mark.tx)
+    Object.assign(t,{partBill:b.id,partCycle:book.cycle})
+    if(proof)t.file=proof
+    copy.checks.pop()
+   }else if(proof)mark.file=proof
   })
  },'ยืนยันว่าจ่ายแล้ว')
  const chooser=pop.querySelector('[name=acct]')
@@ -426,7 +437,7 @@ function debtPanel(full=false){
   return row(x.title,x.n==null?'รอตรวจ':show(x.n),sub,'source:'+i)+(x.progress!=null?'<progress aria-label="สัดส่วนที่ชำระตั้งแต่ยอดอ้างอิง" max="100" value="'+x.progress+'"></progress>':'')
  }).join('')
  return card('หนี้และเงินคงเหลือ',row('หนี้ที่ทราบ',show(p.debt),p.warning)+row('ทรัพย์สินสุทธิประมาณ',show(p.worth),'รวมสินทรัพย์อื่น หักหนี้ที่ทราบครั้งเดียว')+
- row(p.daily<0?'ขาดก่อนเงินออก':'ใช้ได้ต่อวัน',show(p.daily<0?p.before+p.buffer-p.cash:p.daily),'ถึงก่อน '+thai(p.payday)+' · กันตามแผนที่ทราบ')+
+ row(p.daily<0?'ขาดก่อนเงินออก':'เฉลี่ยทุกบัญชีต่อวัน',show(p.daily<0?p.before+p.buffer-p.cash:p.daily),'ถึงก่อน '+thai(p.payday)+' · กันตามแผนที่ทราบ')+
  (alerts.length?row('เลยกำหนดหรือภายใน 7 วัน',alerts.length+' รายการ','รวมวันที่วางแผน · แตะดูปฏิทิน','budget'):'')+
  '<small>ไม่รวมยอดค้างแยกและค่าปรับที่ยังไม่ยืนยัน ตรวจรายการประจำที่ซ้ำกับบิล</small>'+btn('วางแผนเงินเดือนและโปะหนี้','budget','soft full'),full?'':btn('ดูหนี้','debt','link'))+
  (full&&lines?card('สัญญาจากชีต · '+p.rows.length,lines+'<small>แถบแสดงสัดส่วนชำระเทียบยอดอ้างอิง ยอดประมาณตามรอบล่าสุด ไม่ใช่ยอดปิดบัญชี</small>'):'')
@@ -457,11 +468,44 @@ function strategy(){
 }
 
 function dailyAccount(){
- const choices=d.accounts.filter(a=>a.type!=='บัตรเครดิต')
+ const choices=d.accounts.filter(a=>a.type!=='บัตรเครดิต'&&(!a.purpose||a.purpose==='ทั่วไป'))
  if(d.dailyAccountId)return choices.find(a=>a.id===d.dailyAccountId)
  const first=d.snapshots?.at(-1)?.accounts?.[0]
  const matches=first?.match?choices.filter(a=>a.title.toLowerCase().includes(first.match.toLowerCase())):[]
  return matches.length===1?matches[0]:choices[0]
+}
+function allocation(){
+ const p=overview(),a=dailyAccount(),n=a?balance(d,a.id):0
+ const special=d.trip?.until===p.payday?d.trip.amount:0
+ const left=n-special-p.before-p.buffer
+ const show=x=>hidden?'••••':fmt(x)
+ modal('เงินกินใช้ถึงก่อน '+thai(p.payday),
+ row(a?.title||'ยังไม่มีบัญชีกินใช้',a?show(n):'—','เปลี่ยนบัญชีได้ที่หน้าภาพรวม')+
+ row('บิลก่อนเงินออก',show(p.before),'สมมติจ่ายจากบัญชีนี้ทั้งหมด')+
+ p.calendar.filter(x=>x.due<p.payday).map(x=>row(x.title,show(x.pay),thai(x.due))).join('')+
+ row('งบอื่นและออม',show(p.buffer))+row('กันเดินทางและปีใหม่',show(special))+
+ (a?row(left<0?'ขาดตามแผน':'เหลือหลังกันเงิน',show(Math.abs(left)),p.warning)+row('ต่อวัน · '+p.days+' วัน',show(Math.max(0,Math.floor(left/p.days)))):'')+
+ head('แยกยอดทุกบัญชี')+d.accounts.map(x=>row(x.title,show(balance(d,x.id)),x.type==='บัตรเครดิต'?'บัตรเครดิต':x.id===a?.id?'กินใช้':x.purpose||'ทั่วไป')).join('')+
+ row('สุทธิหลังหักหนี้ที่ทราบ',show(p.worth))+
+ money('trip','งบพิเศษที่ยังต้องกันจนถึงวันเงินออก (บาท)',special/100,0)+'<small>ใส่เฉพาะส่วนที่ยังไม่ได้รวมในบิลหรืองบอื่น ปรับลดเมื่อใช้ไปแล้ว</small>',
+ f=>change(copy=>{copy.trip={until:p.payday,amount:cents(f.trip)}}),'บันทึกงบรอบนี้')
+}
+function profileDetails(ref,calc){
+ const raw=sourceDocs?.['fin/debts']?.data?.items?.find(x=>String(x.id)===ref)
+ if(!raw)return ''
+ const o={...raw,...sourceDocs['fin/config']?.data?.debtPatch?.[ref]}
+ const baht=v=>v!=null&&v!==''&&Number.isFinite(+v)?fmt(Math.round(+v*100)):'—'
+ const list=x=>Array.isArray(x)?x:[]
+ const limit=Number(o.limit)
+ return (o.lender?row('ผู้ให้สินเชื่อ',String(o.lender)):'')+
+ (limit>0?row('วงเงิน',baht(limit))+(calc?.n!=null?row('วงเงินเหลือโดยประมาณ',fmt(Math.round(limit*100)-calc.n),'วงเงินลบยอดตามรอบ ไม่รวมรายการรอตัด'):''):'')+
+ (Number.isFinite(o.rate)&&o.model!=='monthly_interest'?row('อัตราดอกเบี้ยตามสัญญา',Number((o.rate*100).toFixed(5))+'%'):'')+
+ (Number.isFinite(o.minPct)?row('อัตราชำระขั้นต่ำ',Number((o.minPct*100).toFixed(5))+'%'):'')+
+ (o.closeDay?row('วันตัดรอบ',String(o.closeDay)):'')+(o.dueDay?row('วันครบกำหนด',String(o.dueDay)):'')+
+ (o.feeRate!=null?row('อัตราค่าธรรมเนียม',Number((o.feeRate*100).toFixed(5))+'%'):'')+
+ list(o.rules).filter(x=>typeof x==='string').map(x=>'<p>'+esc(x)+'</p>').join('')+
+ [...list(o.statements||o.stmts),o.stmt].filter((x,i,all)=>x&&all.findIndex(y=>y?.due===x.due&&y?.date===x.date)===i).map(x=>row('ใบแจ้งยอด '+(x.date||''),baht(x.balance??x.amount),'ขั้นต่ำ '+baht(x.min)+' · ดอกเบี้ย '+baht(x.interest)+' · กำหนด '+(x.due||'—'))).join('')+
+ list(o.events).filter(Boolean).map(x=>row(x.type||'ประวัติ',baht(x.amount),x.date||'')).join('')
 }
 function hero(){
  const a=dailyAccount(),show=n=>hidden?'••••':fmt(n)
@@ -666,7 +710,7 @@ function home(){
  const feed=card('รายการล่าสุด',records(monthList().slice(0,5)),btn('ดูทั้งหมด','list','link','next'))
  const first=forecast(d)[0]
  const shortcut=conn&&!sourceBook?btn('ตรวจสัญญาหนี้จากแอปเดิม','audit','soft full','list'):''
- return columns(hero()+actions()+inboxButton()+assistantCard()+(sourceBook&&conn?soonBills()+billSummary(cycleBook(sourceBook.current),true):btn("เช็กลิสต์จ่ายบิล","bills","soft full","bills"))+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
+ return columns(hero()+actions()+btn('งบต่อวันและเงินกันเดินทาง','allocation','soft full')+inboxButton()+assistantCard()+(sourceBook&&conn?soonBills()+billSummary(cycleBook(sourceBook.current),true):btn("เช็กลิสต์จ่ายบิล","bills","soft full","bills"))+debtPanel()+shortcut+(first.min<0?btn('ยอดอาจติดลบเดือนนี้ · ดูแผน','chart','warn full'):'')+(pref.noAccounts?'':accounts(true)),(pref.noSummary?'':stats())+(pref.position?snapshot():'')+(pref.noRecent?'':feed)+(pref.forecast?projection():'')+(pref.categories?categories():''))
 }
 function list(){
  const tabs=[['all','ทั้งหมด'],...Object.entries(kinds).slice(0,4)]
@@ -717,7 +761,7 @@ function projection(){
 let highestFirst=true
 const monthLabel=x=>new Date(x+'-01').toLocaleDateString('th-TH',{month:'short',timeZone:'UTC'})
 function outlook(){
- return outlook12(d,overview(),conn&&sourceBook?sourceBook.bills:[],highestFirst)
+ return outlook12(d,overview(),conn&&sourceBook?cycleBook(sourceBook.current).bills:[],highestFirst)
 }
 function bars12(rows,projected=false){
  const max=Math.max(1,...rows.map(x=>projected?x.debt:Math.max(x.income,x.out+x.paid)))
@@ -787,7 +831,8 @@ async function audit(onlyDebts=false){
  const accountRows=balances.map(x=>row(x.title,Number.isSafeInteger(x.open)?fmt(x.open):'ตรวจยอดเดิม',!x.match?'ไม่พบชื่อในสมุด':x.open===x.match.open?'ยอดตั้งต้นตรงกัน':'ยอดตั้งต้นในสมุด '+fmt(x.match.open))).join('')
  const debtRows=contracts.map((x,i)=>row(x.title,x.linked?'จับคู่แล้ว':x.same?'ชื่อใกล้เคียง':'ตรวจสอบ',models[x.model]||'สัญญาเดิม','review:'+i)).join('')
  if(onlyDebts)return portfolio()
- modal('ตรวจเทียบข้อมูลเดิม','<p>เทียบกับข้อมูลแอปเดิมล่าสุด ไม่เปลี่ยนยอดอัตโนมัติ</p>'+head('หนี้เดิม · '+(hasDebts?contracts.length:'ไม่พบข้อมูล'))+debtRows+
+ const duplicateCount=xs=>xs.length-new Set(xs).size
+ modal('ตรวจเทียบข้อมูลเดิม',row('บัญชีที่ยังจับคู่ไม่ได้',String(balances.filter(x=>!x.match).length))+row('สัญญาที่ยังไม่เชื่อม',String(contracts.filter(x=>!x.linked).length))+row('ชื่อบัญชีเดิมซ้ำ',String(duplicateCount(balances.map(x=>String(x.title).trim().toLowerCase()))))+row('รหัสสัญญาเดิมซ้ำ',String(duplicateCount(contracts.map(x=>x.ref).filter(Boolean))))+'<p>เทียบกับข้อมูลแอปเดิมล่าสุด ไม่เปลี่ยนยอดอัตโนมัติ</p>'+head('หนี้เดิม · '+(hasDebts?contracts.length:'ไม่พบข้อมูล'))+debtRows+
  '<p>แตะสัญญาเพื่อดูประวัติชำระจากชีตหรือจับคู่</p>'+head('ประวัติที่นำเข้า')+row('ตรงกัน',matched+' รายการ')+row('พบเฉพาะฝั่งเดิม',missing+' รายการ')+row('พบเฉพาะประวัติในสมุด',unmatched+' รายการ')+row('ข้ามตอนนำเข้า',skipped+' รายการ')+
  (comparison.negativeLoans?row('รายการสินเชื่อติดลบ',comparison.negativeLoans+' รายการ','ดูรายการที่ผูกกับสัญญาได้ด้านบน'):'')+
  (comparison.negativeMoves?row('รายการเคลื่อนไหวติดลบ',comparison.negativeMoves+' รายการ'):'')+
@@ -804,7 +849,7 @@ function reviewDebt(source){
  const candidates=existing.filter(a=>!a.sourceDebt||a.sourceDebt===source.ref)
  const o=source.original||{}
  const calc=sourceBook?.rows.find(x=>x.ref===source.ref)
- const body='<p>'+esc(models[source.model]||'สัญญาเดิม')+'</p>'+
+ const body=profileDetails(source.ref,calc)+'<p>'+esc(models[source.model]||'สัญญาเดิม')+'</p>'+
  (calc?row('ยอดประมาณตามรอบล่าสุด',calc.n==null?'รอตรวจ':fmt(calc.n),calc.remark)+
  (calc.interest!=null?row('ดอกและค่าธรรมเนียมประมาณต่องวด',fmt(calc.interest)):'')+
  (calc.arrears?row('ยอดค้างแยกตามข้อมูลเดิม',fmt(calc.arrears),'ยังไม่บวกซ้ำในยอดรวม'):'')+
@@ -865,8 +910,8 @@ function point(i){
 
 const groupSelect=g=>select('category','หมวดรายจ่าย',cats.map(x=>[x,x]),g||'อื่น ๆ')
 function editAccount(a){
- modal(a?'แก้บัญชี':'เพิ่มบัญชี',input('title','ชื่อบัญชี','text',a?.title)+select('type','ประเภท',['ธนาคาร','เงินสด','กระเป๋าเงิน','บัตรเครดิต'].map(x=>[x,x]),a?.type)+money('open','ยอดตั้งต้น',a?a.open*(a.type==='บัตรเครดิต'?-1:1)/100:0,-999999999)+'<small>บัตรเครดิตใส่ยอดหนี้เป็นบวก จ่ายบัตรด้วยการโอนเข้าบัตร</small>',f=>change(copy=>{
-  const item={id:a?.id||id(),title:f.title.trim(),type:f.type,open:cents(f.open)*(f.type==='บัตรเครดิต'?-1:1)}
+ modal(a?'แก้บัญชี':'เพิ่มบัญชี',input('title','ชื่อบัญชี','text',a?.title)+select('type','ประเภท',['ธนาคาร','เงินสด','กระเป๋าเงิน','บัตรเครดิต'].map(x=>[x,x]),a?.type)+select('purpose','การใช้เงิน (ยกเว้นบัตรเครดิต)',['ทั่วไป','กันไว้จ่าย','ออม','รอคืนมัดจำ','เงินงาน'].map(v=>[v,v]),a?.purpose)+money('open','ยอดตั้งต้น',a?a.open*(a.type==='บัตรเครดิต'?-1:1)/100:0,-999999999)+'<small>บัตรเครดิตใส่ยอดหนี้เป็นบวก จ่ายบัตรด้วยการโอนเข้าบัตร</small>',f=>change(copy=>{
+  const item={id:a?.id||id(),title:f.title.trim(),type:f.type,purpose:f.type==='บัตรเครดิต'?'ทั่วไป':f.purpose,open:cents(f.open)*(f.type==='บัตรเครดิต'?-1:1)}
   check(item.title&&!copy.accounts.some(x=>x.id!==item.id&&x.title===item.title),'ระบุชื่อบัญชีที่ไม่ซ้ำ')
   if(a)Object.assign(copy.accounts.find(x=>x.id===a.id),item);else copy.accounts.push(item)
  }))
@@ -945,7 +990,7 @@ function plan(limits){
  }))
 }
 function assistantState(){
- const p=overview(),bills=conn&&sourceBook?sourceBook.bills:[]
+ const p=overview(),bills=conn&&sourceBook?cycleBook(sourceBook.current).bills:[]
  const uncertain=!!(conn&&(!sourceBook||syncIssue||dirty()||!navigator.onLine))||p.rows.some(x=>x.n==null||x.arrears>0||x.remark?.includes('ตรวจใบแจ้ง'))||bills.some(x=>!x.paid&&x.cash==null)
  const projection=outlook12(d,p,bills,highestFirst)
  const cash=reviewCash(p,projection)
@@ -969,7 +1014,7 @@ function coach(){
  modal('เงินพอถึงวันเงินออกไหม',head(cash.left<0?'ขาด '+fmt(-cash.left):'เหลือ '+fmt(cash.left))+
  '<small>ก่อน '+thai(p.payday)+' · อีก '+p.days+' วัน · ไม่บวกรายได้ล่วงหน้า</small>'+
  row('ยอดบัญชีสุทธิ',fmt(p.cash))+row('บิลและงวดก่อนเงินออก',fmt(-p.before))+row('งบอื่น ค่างวดอื่น และออม',fmt(-p.buffer))+
- (cash.left>=0?row('เฉลี่ยต่อวันที่เหลือ',fmt(p.daily),'ก่อนค่าใช้จ่ายที่ยังไม่ได้ใส่ในแผน'):'<p class="risk">กันเงินไม่ครบตามแผน ชะลอซื้อของและโปะเพิ่ม ตรวจบิลที่จ่ายแล้วก่อน</p>')+
+ (cash.left>=0?row('เฉลี่ยทุกบัญชีต่อวันที่เหลือ',fmt(p.daily),'ก่อนค่าใช้จ่ายที่ยังไม่ได้ใส่ในแผน'):'<p class="risk">กันเงินไม่ครบตามแผน ชะลอซื้อของและโปะเพิ่ม ตรวจบิลที่จ่ายแล้วก่อน</p>')+
  caution8(uncertain)+head('รายการก่อนเงินออก',btn('เช็กบิล','bills','link'))+
  (bills.map(x=>row(x.title,fmt(x.pay),(x.estimated?'วันที่วางแผน ':'')+thai(x.due))).join('')||'<p>ไม่มีรายการที่ทราบกำหนดในช่วงนี้</p>')+
  (over.length?head('เกินงบ · '+thai(m,true))+over.map(x=>row(x.g,fmt(x.n-x.cap),'ส่วนเกินงบ','cat:'+x.i)).join(''):'')+
@@ -990,7 +1035,7 @@ function priorities(){
    row('ลำดับแรก',opt.first||'ไม่มีงวดให้โปะ')+
    (opt.months?row('เวลาปิดโดยประมาณ',opt.months+' รอบ','ดอกและค่าธรรมเนียม '+fmt(opt.interest)):'<p>ยังจำลองวันปิดไม่ได้ใน 50 ปี</p>')+
    (opt.saved!=null?row('ประหยัดเทียบไม่โปะ',fmt(opt.saved),'ฐานเปรียบเทียบใช้ดอกสูงก่อน'):'')
-  const plan=outlook12({...d,plan:{...d.plan,boost:extra}},p,conn&&sourceBook?sourceBook.bills:[],true)
+  const plan=outlook12({...d,plan:{...d.plan,boost:extra}},p,conn&&sourceBook?cycleBook(sourceBook.current).bills:[],true)
   const risk=plan.periods.find(x=>x.net<0||x.free<0)
   const msg=!projection.count?'ยังไม่มีสัญญาที่ใช้เปรียบเทียบได้':cash.left<0?'เงินก่อนวันเงินออกขาดอยู่ ควรชะลอการโปะ':!projection.income?'ตั้งรายได้ก่อนประเมินงบโปะ':risk?'งบไม่พอในรอบ '+thai(risk.m,true)+' เมื่อใช้แผนดอกสูงก่อน ลองลดงบโปะ':uncertain?'ตรวจภาระที่ยังไม่รวมก่อนเพิ่มงบ':!extra?'ระบุงบโปะเพื่อเปรียบเทียบ':a.interest==null||b.interest==null?'ยังเทียบดอกเบี้ยรวมไม่ได้':a.interest===b.interest?'ดอกเบี้ยรวมเท่ากันในแบบจำลอง':(a.interest<b.interest?'ดอกสูงก่อน':'ยอดน้อยก่อน')+' ประหยัดกว่า '+fmt(Math.abs(a.interest-b.interest))
   box.innerHTML='<p class="hint8">'+esc(msg)+'</p>'+caution8(uncertain)+(projection.count?compare(a)+compare(b):'')
@@ -1078,11 +1123,12 @@ function route(act){
  case 'next':if(m<ym())m=shift(m,1);break
  case 'now':m=ym();break
  case 'hide':hidden=!hidden;break
+ case 'allocation':return allocation()
  case 'budget':return budget()
  case 'strategy':return strategy()
  case 'source':case 'review':return reviewDebt(comparison.contracts[+i])
  case 'dailybank':{
-  const choices=d.accounts.filter(a=>a.type!=='บัตรเครดิต')
+  const choices=d.accounts.filter(a=>a.type!=='บัตรเครดิต'&&(!a.purpose||a.purpose==='ทั่วไป'))
   if(!choices.length)return editAccount()
   return modal('บัญชีสำหรับกินใช้',select('daily','เลือกบัญชีที่ใช้ประจำ',choices.map(a=>[a.id,a.title]),dailyAccount()?.id)+'<small>เปลี่ยนเฉพาะยอดหลักบนหน้าภาพรวม ไม่มีการโอนเงินหรือปรับยอด</small>',f=>change(book=>{book.dailyAccountId=f.daily}))
  }
@@ -1105,7 +1151,7 @@ function route(act){
   return editTransaction(t)
  }
  case 'file':return download(new Blob([un64(t.file.data)],{type:t.file.type}),t.file.name)
- case 'delete':if(confirm('ลบรายการและคืนยอดที่เกี่ยวข้อง?'))return run(async()=>{await change(copy=>copy.tx=copy.tx.filter(x=>x.id!==i));pop.close();render()});return
+ case 'delete':{const t=d.tx.find(x=>x.id===i);if(t?.partBill&&d.checks?.some(m=>m.cycle===t.partCycle&&m.bill===t.partBill))return modal('ปิดบิลแล้ว','ยกเลิกการติ๊กบิลก่อนลบยอดจ่ายบางส่วน')}if(confirm('ลบรายการและคืนยอดที่เกี่ยวข้อง?'))return run(async()=>{await change(copy=>copy.tx=copy.tx.filter(x=>x.id!==i));pop.close();render()});return
  case 'toggle':if(confirm('สลับการบันทึกรายการนี้? เมื่อเปิดใหม่จะเริ่มตั้งแต่วันนี้'))return run(async()=>{await change(copy=>{
   const r=copy.rules.find(x=>x.id===i);r.enabled=!r.enabled
   if(r.enabled){r.next=day(day(ym(),r.day)<today()?shift(ym(),1):ym(),r.day);repeat(copy)}
