@@ -426,7 +426,7 @@ function overview(){
  const daily=Math.floor((p.cash-before-buffer)/days)
  const due=sum(rows,x=>x.pay||0)+p.dues
  const warning=conn&&(!sourceBook||syncIssue)?'รอซิงก์ · ยอดอาจไม่ครบ':rows.some(x=>x.n==null)?'ยังมียอดรอตรวจ · รวมเฉพาะที่ทราบ':'ประมาณจากข้อมูลที่บันทึก'
- return {pendingBills,uncovered,cashBills,rows,own,calendar,payday,days,before,buffer,daily,reserve,warning,...p,worth:p.worth-debt,debt:p.debt+debt,dues:due}
+ return {pendingBills,uncovered,cashBills,rows,own,calendar,payday,days,before,buffer,daily,reserve,warning,...p,worth:p.worth-debt+assetDelta(d.assets17),debt:p.debt+debt+(d.assets17?.deposit||0),dues:due}
 }
 function debtPanel(full=false){
  const p=overview(),show=n=>hidden?'••••':fmt(n)
@@ -816,8 +816,134 @@ function analyticDetail(i,projected){
  (projected?'':btn('ดูรายการเดือนนี้','jumpmonth:'+x.m,'soft full')))
 }
 
+
+const wages={salary:'ฐานเงินเดือน',travel:'ค่าเดินทาง / ค่าเสื่อมรถ',allowance:'เบี้ยเลี้ยง',emoluments:'เงินเพิ่ม',ot:'OT',bonus:'โบนัส',other:'รายได้อื่น',tax:'ภาษีหัก ณ ที่จ่าย',sso:'ประกันสังคม',pvd:'กองทุนสำรองเลี้ยงชีพ',loan:'หักเงินกู้',deduct:'หักอื่น'}
+const oldData=k=>conn&&sourceBook?sourceDocs?.['fin/'+k]?.data||{}:{}
+const knownAmount=v=>v==null||v===''||!Number.isFinite(+v)?'รอตรวจ':fmt(cents(v))
+function payRecords(){
+ const months=new Map()
+ const add=(x,src)=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(x?.ym))months.set(x.ym,{...x,src})}
+ for(const x of oldData('history').months||[])add({...x,total_income:x.gross,total_expense:x.ded},'ประวัติเดิม')
+ if(conn&&sourceBook)for(const [key,doc] of Object.entries(sourceDocs))if(key.startsWith('cycles/')&&doc.data?.slip)add({...doc.data.slip,ym:key.slice(7)},'สลิปในรอบ')
+ for(const x of oldData('slips').months||[])add(x,'สลิปเดิม')
+ for(const x of Object.values(d.wages||{}))add(x,'สมุดนี้')
+ return [...months.values()].sort((a,b)=>b.ym.localeCompare(a.ym))
+}
+function payrollHistory(){
+ const xs=payRecords()
+ const years=[...new Set(xs.map(x=>x.ym.slice(0,4)))]
+ const details=x=>Object.entries({...wages,allow:'รายได้เสริมรวมตามประวัติ',total_income:'รายได้รวม',total_expense:'หักรวม',net:'รับสุทธิ'}).filter(([k])=>x[k]!=null).map(([k,t])=>row(t,knownAmount(x[k]))).join('')
+ modal('เงินเดือนและสวัสดิการ',btn('อ่านสลิปจากข้อความ / เพิ่มเดือน','wage','solid full')+
+ '<p>เดือนเดียวกันใช้ข้อมูลในสมุดก่อนสลิปเดิมและประวัติ ไม่ลงเงินเข้าบัญชีซ้ำ</p>'+
+ (years.map(y=>{
+ const list=xs.filter(x=>x.ym.startsWith(y))
+ return head('ปี '+(+y+543)+' · '+list.length+' เดือน')+['net','bonus','tax','sso','pvd'].map(k=>{
+ const matches=list.filter(x=>x[k]!=null&&x[k]!==''&&Number.isFinite(+x[k]))
+ return row(wages[k]||'สุทธิรวม',matches.length?fmt(sum(matches,x=>cents(x[k]))):'รอตรวจ',matches.length+' เดือนที่มีข้อมูล')
+ }).join('')+list.map(x=>'<details><summary>'+thai(x.ym,true)+' · '+knownAmount(x.net)+' · '+x.src+'</summary>'+details(x)+(x.src==='สมุดนี้'?btn('แก้สลิป','wage:'+x.ym):'')+'</details>').join('')
+ }).join('')||'<p>ยังไม่มีสลิปในสมุด ลองซิงก์ข้อมูลเดิม</p>')+
+ head('อัตราสุทธิจาก Legacy')+(oldData('config').salarySteps||[]).map(x=>row(x.from,knownAmount(x.net),x.est?'ประมาณการ':'')).join('')+btn('ตั้งเงินเดือนในแผน','budget','soft full'))
+}
+function wageForm(month){
+ const old=d.wages?.[month]||{}
+ modal('ตรวจสลิปเงินเดือน','<label>วางข้อความจากสลิป<textarea name="raw" rows="4" maxlength="20000" style="width:100%"></textarea></label>'+btn('อ่านตัวเลขจากข้อความ','readwage','soft full')+
+ '<small>ตรวจเดือนและตัวเลขทุกครั้ง ช่องว่างใช้ศูนย์ ไม่เก็บข้อความต้นฉบับ</small>'+
+ input('month','เดือนที่รับ','month',month||ym(),'required max="'+ym()+'"')+
+ Object.entries(wages).map(([k,t])=>money(k,t,old[k]??0,0)).join('')+
+ money('net','ยอดสุทธิเพื่อตรวจสอบ',old.net??'',0),async f=>{
+ const x={ym:f.month}
+ for(const k in wages)x[k]=+f[k]
+ const total=keys=>sum(keys,k=>cents(x[k]))
+ x.total_income=total(Object.keys(wages).slice(0,7))/100
+ x.total_expense=total(Object.keys(wages).slice(7))/100
+ x.net=+f.net
+ check(x.total_income>0&&cents(x.total_income)-cents(x.total_expense)===cents(x.net),'ยอดสุทธิไม่ตรง ตรวจรายได้และรายการหัก')
+ if(payRecords().some(v=>v.ym===x.ym))check(confirm('มีข้อมูลเดือนนี้แล้ว ใช้สลิปนี้แทนในสมุดหรือไม่?'),'ยกเลิกแล้ว')
+ await change(copy=>{copy.wages||={};copy.wages[x.ym]=x})
+ setTimeout(payrollHistory,0)
+ },'บันทึกประวัติ')
+ if(month)pop.querySelector('[name=month]').readOnly=true
+}
+function readWage(){
+ const fields=pop.querySelector('form').elements
+ const raw=fields.namedItem('raw').value
+ const labels={salary:'ฐานเงินเดือน|เงินเดือน|(?:basic )?salary',travel:'ค่าเดินทาง|ค่าเสื่อมรถ|travel(?:ing|ling)?',allowance:'เบี้ยเลี้ยง|allowance',emoluments:'emoluments|เงินเพิ่ม',ot:'ค่าล่วงเวลา|OT|overtime',bonus:'โบนัส|bonus',other:'รายได้อื่น|other income',tax:'ภาษี(?:หัก ณ ที่จ่าย)?|(?:withholding )?tax',sso:'ประกันสังคม|social security|SSO',pvd:'กองทุนสำรองเลี้ยงชีพ|PVD|provident fund',loan:'หักเงินกู้|student loan',deduct:'หักอื่น|other deductions',net:'รับสุทธิ|เงินสุทธิ|net (?:pay|income(?: balance)?)'}
+ let found=0
+ for(const [k,label] of Object.entries(labels)){
+ const hit=raw.match(new RegExp('(?:^|\\s)(?:'+label+')[ \\t:฿]+([0-9,]+(?:\\.\\d{1,2})?)(?=\\s|$)','i'))
+ fields.namedItem(k).value=hit?hit[1].replaceAll(',',''):k==='net'?'':0
+ if(hit)found++
+ }
+ pop.querySelector('.error').textContent='พบ '+found+' ช่อง · ตรวจเดือนและช่องที่อ่านไม่ได้ก่อนบันทึก'
+}
+
+const assets17={house:'มูลค่าบ้าน',fund:'กองทุนและหุ้นที่ยังถืออยู่',pvd:'PVD ที่มีสิทธิ์',owed:'ลูกหนี้รอรับคืน',advance:'เงินทดรองรอเบิก',deposit:'มัดจำที่ยังต้องคืน'}
+function assetDelta(a={}){
+ return sum(Object.keys(assets17),k=>(k==='deposit'?-1:1)*(a[k]||0))
+}
+function assetBook(){
+ const inv=oldData('invest'),a=d.assets17||{},p=overview()
+ const sts=[...(inv.statements||[])].sort((a,b)=>String(b.ym).localeCompare(String(a.ym)))
+ const leases=(oldData('rental').items||[]).filter(x=>x.lease)
+ const pv=[...(oldData('pvd').statements||[])].sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0]
+ const total=xs=>sum(xs||[],x=>cents(x.amount||0))
+ const due=(oldData('owed').people||[]).map(x=>row(x.name||'ลูกหนี้',fmt(total(x.items)-total(x.receipts)),'ยอดยืมลบยอดคืนตามชีต')).join('')
+ const additions=assetDelta(a)
+ modal('ทรัพย์สินและบ้านเช่า',row('สุทธิก่อนรวมยอดยืนยัน',fmt(p.worth-additions),'รวมทรัพย์สินอื่นในแผนแล้ว · '+p.warning)+row('สุทธิรวมยอดยืนยัน',fmt(p.worth),'รวมรายการด้านล่างที่บันทึกแล้ว')+
+ head('อ้างอิงจาก Legacy')+'<small>ยังไม่นำไปบวกอัตโนมัติ ตรวจรายการที่ขายแล้วและยอดที่รวมไว้ในบัญชี</small>'+
+ row('มูลค่าบ้าน',knownAmount(inv.houseValue))+
+ leases.map(h=>row(h.name||'บ้านเช่า',knownAmount(h.lease.rent),'ค่าเช่าต่อเดือน')+row('เงินประกันตามสัญญา',knownAmount(h.lease.deposit),'ตามแผนถึงวันนี้ '+(h.depositPlan?.length?fmt(total(h.depositPlan.filter(x=>x.date<=today()))):'รอตรวจ'))+row('ค่าเช่าล่วงหน้า',knownAmount(h.lease.advance),h.lease.advanceUsed?'ใช้แล้ว':'ตรวจการรับจริง')).join('')+
+ (pv?row('PVD ส่วนตัวรวมผลตอบแทน',fmt(cents(pv.my||0)+cents(pv.my_gain||0)),pv.date)+row('ส่วนบริษัทก่อนตรวจสิทธิ์',fmt(cents(pv.co||0)+cents(pv.co_gain||0))):'')+
+ due+'<details><summary>Dime · '+sts.length+' รอบ</summary>'+sts.map(x=>row(x.ym,knownAmount(x.total),'ต้นทุนตามเอกสาร '+(x.fundCost==null&&x.stockCostTHB==null?'รอตรวจ':fmt(cents(x.fundCost||0)+cents(x.stockCostTHB||0))))).join('')+'</details>'+
+ head('ยืนยันยอดเพิ่มเติม')+'<p>กรอกเฉพาะส่วนที่ยังไม่นับในสมุดหรือแผน เงินมัดจำหักออกจากสุทธิ ช่องศูนย์ไม่มีผลต่อยอด</p>'+
+ Object.entries(assets17).map(([k,t])=>money(k,t,(a[k]||0)/100,0)).join('')+
+ money('dca','DCA เพิ่มต่อเดือนสำหรับจำลองเท่านั้น',(a.dca||0)/100,0),
+ async f=>{await change(copy=>{copy.assets17=Object.fromEntries(Object.keys({...assets17,dca:0}).map(k=>[k,cents(f[k])]))});setTimeout(assetBook,0)},'บันทึกและคำนวณใหม่')
+}
+function simulate17(base,o){
+ let delta=0
+ return base.map((x,i)=>{
+ const cut=Math.round(o.salary*o.drop/100)+(i<o.vacant?o.rent:0)
+ const extra=(i===o.when?o.bonus:0)-(i===0?o.trip:0)-o.dca
+ delta+=extra-cut
+ return {...x,change:extra-cut,after:x.free+delta}
+ })
+}
+function scenarios(){
+ const p=overview(),base=outlook().periods
+ const salary=d.plan?.salary||0
+ const trip=d.trip?.until===p.payday?d.trip.amount:0
+ modal('จำลอง 12 รอบเงินเดือน',row('รายรับต่อรอบในแผน',fmt(base[0].income),'เงินเดือนที่ตั้งไว้ '+fmt(salary))+
+ row('ฐานก่อนรอบแรก',fmt(base[0].free-base[0].net),'รวมทุกบัญชีและบัตร หักภาระก่อนเงินออกและงบกันไว้')+
+ '<p>เริ่มจากแผนเดิม ใช้เฉพาะส่วนต่างที่ยังไม่รวมไว้ ผลจำลองไม่เปลี่ยนยอดจริง</p>'+
+ input('drop','เงินเดือนลดลง (%)','number',0,'required min="0" max="100" step="0.01"')+
+ money('rent','ค่าเช่าที่รวมในรายรับต่อเดือนแล้ว',0,0)+
+ input('vacant','ไม่มีผู้เช่ากี่รอบตั้งแต่รอบแรก','number',0,'required min="0" max="12" step="1"')+
+ money('bonus','โบนัสสุทธิที่ยังไม่รวม',0,0)+select('when','รอบที่รับโบนัส',base.map((x,i)=>[String(i),thai(x.m,true)]),'0')+
+ money('trip','เดินทางและค่าใช้จ่ายพิเศษรอบแรก',trip/100,0)+money('dca','DCA เพิ่มต่อรอบ',(d.assets17?.dca||0)/100,0)+
+ btn('คำนวณเปรียบเทียบ','run17','solid full')+'<div id="result17" aria-live="polite"></div>'+
+ btn('ลองซื้อสดหรือผ่อน','trial','soft full')+btn('เปรียบเทียบวิธีโปะหนี้','strategy','soft full'))
+ pop.querySelector('form').oninput=()=>{pop.querySelector('#result17').textContent=''}
+}
+function run17(){
+ const form=pop.querySelector('form')
+ if(!form.reportValidity())return
+ const f=Object.fromEntries(new FormData(form)),base=outlook().periods,salary=d.plan?.salary||0
+ const out=pop.querySelector('#result17')
+ if(+f.drop&&!salary){out.textContent='ตั้งเงินเดือนในแผนก่อนจำลองรายได้ลดลง';return}
+ if(+f.vacant&&(!+f.rent||cents(f.rent)>base[0].income-salary)){out.textContent='ตรวจค่าเช่าที่รวมในรายได้เพิ่มเติมก่อนจำลอง';return}
+ const xs=simulate17(base,{salary,drop:+f.drop,rent:cents(f.rent),vacant:+f.vacant,bonus:cents(f.bonus),when:+f.when,trip:cents(f.trip),dca:cents(f.dca)})
+ const first=xs.find(x=>x.after<0)
+ out.innerHTML=head('เงินคงเหลือปลายรอบ')+row('รอบแรกที่ติดลบ',first?thai(first.m,true):'ไม่พบใน 12 รอบ',overview().warning)+row('ต่ำสุดปลายรอบ',fmt(Math.min(...xs.map(x=>x.after))),'ยังไม่ตรวจเงินขาดระหว่างเดือน')+
+ xs.map(x=>row(thai(x.m,true),fmt(x.after),'เดิม '+fmt(x.free)+' · เปลี่ยนในรอบ '+fmt(x.change))).join('')
+ out.scrollIntoView({block:'start'})
+}
+function planning17(){
+ return card('วางแผนการเงิน',btn('รายได้ ภาษี และสวัสดิการ','payroll17','soft full')+btn('ทรัพย์สินและบ้านเช่า','assets17','soft full')+btn('จำลอง 12 รอบเงินเดือน','scenarios17','solid full'))
+}
+
 function chart(){
- return columns(assistantCard()+historyPanel()+categories()+snapshot()+card('รายงาน '+thai(m,true),'<div class="pair">'+btn('Excel','excel','soft','save')+btn('พิมพ์ / PDF','pdf','soft','save')+'</div><small>รายงานไม่เข้ารหัส เก็บในที่ส่วนตัว</small>'),futurePanel())
+ return columns(planning17()+assistantCard()+historyPanel()+categories()+snapshot()+card('รายงาน '+thai(m,true),'<div class="pair">'+btn('Excel','excel','soft','save')+btn('พิมพ์ / PDF','pdf','soft','save')+'</div><small>รายงานไม่เข้ารหัส เก็บในที่ส่วนตัว</small>'),futurePanel())
 }
 const models={monthly_interest:'สินเชื่อดอกเบี้ยรายเดือน',schedule:'ตารางผ่อนเฉพาะสัญญา',revolving:'วงเงินหมุนเวียน',installment:'ผ่อนสินค้า',statement:'ใบแจ้งยอด',frozen:'หนี้หยุดดอก',limit:'วงเงิน'}
 async function audit(onlyDebts=false){
@@ -1125,6 +1251,11 @@ function route(act){
  case 'hide':hidden=!hidden;break
  case 'allocation':return allocation()
  case 'budget':return budget()
+ case 'payroll17':case 'assets17':case 'scenarios17':case 'wage':
+  if(hidden)return toast('เปิดแสดงยอดก่อนดูข้อมูลส่วนตัว')
+  return k==='payroll17'?payrollHistory():k==='assets17'?assetBook():k==='wage'?wageForm(i):scenarios()
+ case 'readwage':return readWage()
+ case 'run17':return run17()
  case 'strategy':return strategy()
  case 'source':case 'review':return reviewDebt(comparison.contracts[+i])
  case 'dailybank':{
