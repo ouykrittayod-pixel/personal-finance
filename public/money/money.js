@@ -276,6 +276,29 @@ function billSummary(book,compact=false){
  (!book.calendar&&book.cycle===book.current?row('เงินวันนี้หลังกันบิล',show(position(d).cash-left),'เฉพาะบิลรอบนี้ ไม่รวมงบอื่น'):'')+
  '<small>รายการที่ติ๊กที่นี่ซิงก์ผ่านสมุดเข้ารหัส ไม่เปลี่ยนเช็กลิสต์ในแอปเก่า</small>'),compact?btn('เปิดบิล','bills','soft','next'):'')
 }
+function legacyPay(docs,cycle){
+ const get=k=>docs['fin/'+k]?.data||{}
+ const cfg=get('config'),c=docs['cycles/'+cycle]?.data||{}
+ const slips=[...(get('slips').months||[])].sort((a,b)=>b.ym.localeCompare(a.ym))
+ const slip=slips.find(x=>x.ym===cycle)
+ const step=(cfg.salarySteps||[]).filter(x=>x.from<=cycle).sort((a,b)=>b.from.localeCompare(a.from))[0]
+ const net=c.income?.salary??c.slip?.net??slip?.net??step?.net
+ const source=c.income?.salary!=null?'ยอดบันทึกในรอบ':c.slip?.net!=null||slip?.net!=null?'สลิปในรอบ':step?'ประมาณจากอัตราตั้งแต่ '+step.from:'ไม่มีข้อมูล'
+ const extras=(cfg.forecast||[]).filter(x=>x.ym===cycle).map(x=>({name:x.name,amount:c.income?.[x.id]??x.amount,recorded:c.income?.[x.id]!=null}))
+ return {net,source,extras,slips,leases:(get('rental').items||[]).filter(x=>x.lease)}
+}
+function legacyPanel(book){
+ if(!sourceDocs||hidden||book.calendar)return ''
+ const {net,source,extras,slips,leases}=legacyPay(sourceDocs,book.cycle)
+ const amount=v=>v==null||v===''||!Number.isFinite(+v)?'รอตรวจ':fmt(cents(v))
+ const pay=slips.map(x=>'<details><summary>'+esc(x.ym)+' · '+amount(x.net)+'</summary>'+
+ [['ฐานเงินเดือน',x.salary],['เดินทาง',x.travel],['เบี้ยเลี้ยง',x.allowance],['โบนัสในสลิป',x.bonus],['รายรับรวม',x.total_income],['ภาษี',x.tax],['ประกันสังคม',x.sso],['กองทุนสำรองเลี้ยงชีพ',x.pvd],['หักรวม',x.total_expense],['รับสุทธิ',x.net]].map(([label,v])=>row(label,amount(v))).join('')+'</details>').join('')
+ const rent=leases.map(({name,lease:l})=>'<details><summary>'+esc(name||'บ้านเช่า')+'</summary>'+row('ค่าเช่าต่อเดือน',amount(l.rent),'ตรวจการรับเงินจริงแยกตามรอบ')+row('เงินประกันตามสัญญา',amount(l.deposit))+row('ค่าเช่าล่วงหน้า',amount(l.advance),l.advanceUsed?'ระบุว่าใช้แล้ว':'ตรวจสถานะ')+'</details>').join('')
+ if(net==null&&!pay&&!rent&&!extras.length)return ''
+ return card('รายได้จากแอปเดิม · '+thai(book.cycle,true),row('เงินเดือนสุทธิ',amount(net),source)+
+ extras.map(x=>row(x.name,amount(x.amount),x.recorded?'บันทึกในรอบแล้ว':'ประมาณการเดิม · ตรวจยอดก่อนใช้')).join('')+
+ '<small>ข้อมูลอ้างอิง ไม่เพิ่มยอดบัญชีหรือเปลี่ยนแผนที่บันทึกไว้</small>'+pay+rent)
+}
 function bills(){
  const pending=(d.inbox||[]).filter(x=>x.due)
  const incoming=inboxButton()+snapshotPanel(d.snapshots?.at(-1),'bills')+(pending.length?card('ใบแจ้งหนี้รอจ่าย',pending.map(x=>row(x.title,fmt(cents(x.amount)),thai(x.when),'inspect:'+x.id)).join('')+'<small>แยกจากงบและบิลเดิม เลือกประเภทชำระเมื่อจ่ายจริง</small>'):'')
@@ -297,7 +320,7 @@ function bills(){
  }
  return columns(modes+controls+(calendarMode?'<p>อิงวันครบกำหนด หากไม่มี ใช้วันจ่ายหรือเดือนเริ่มรอบ</p>':'')+billSummary(book)+filters+
  group('รอจ่าย',x=>!x.paid&&!x.card&&x.due)+group('รอตรวจวันจ่าย',x=>!x.paid&&!x.card&&!x.due)+group('รอตรวจยอดบัตร',x=>!x.paid&&x.card)+group('จ่ายแล้ว',x=>x.paid)+(!list.length?'<p>ไม่มีรายการตามตัวกรอง</p>':''),
- btn('แผนเงินเดือน','budget','soft full')+(syncIssue?btn('ซิงก์ไม่สำเร็จ · ตรวจสถานะ','cloud','warn full'):'')+incoming)
+ legacyPanel(book)+btn('แผนเงินเดือน','budget','soft full')+(syncIssue?btn('ซิงก์ไม่สำเร็จ · ตรวจสถานะ','cloud','warn full'):'')+incoming)
 }
 function billDialog(i,cycle=billPeriod||sourceBook.current){
  activeCycle=cycle
@@ -376,15 +399,18 @@ function overview(){
   const due=day(ym(),r.day)
   return {title:r.title,due:due>=now&&due>=r.next&&!d.tx.some(t=>t.id===r.id+'-'+ym())?due:day(shift(ym(),1),r.day),pay:r.n,next:r.next}
  }).filter(x=>x.due>=x.next)
- const cashBills=(conn&&sourceBook?sourceBook.bills:[]).filter(b=>!b.ref&&!b.paid&&b.cash>0&&!d.rules.some(r=>r.enabled&&r.kind==='out'&&r.title===b.title))
+ const currentBills=conn&&sourceBook?cycleBook(sourceBook.current).bills:[]
+ const cashBills=currentBills.filter(b=>!b.ref&&!b.paid&&b.cash>0&&!d.rules.some(r=>r.enabled&&r.kind==='out'&&r.title===b.title))
  calendar.push(...rules,...cashBills.map(b=>({title:b.title,due:b.due||today(),pay:b.cash,estimated:!b.due})));calendar.sort((a,b)=>a.due.localeCompare(b.due))
- const reserve=sum(cashBills,b=>b.cash)+sum(rows.filter(x=>x.due&&x.due.slice(0,7)<=ym()),x=>x.pay||0)
+ const pendingBills=currentBills.filter(b=>!b.paid&&!b.card)
+ const reserve=sum(pendingBills,b=>b.cash||0)
+ const uncovered=sum(cashBills,b=>b.cash||0)+sum(pendingBills.filter(b=>b.ref&&![...d.debts,...d.accounts].some(a=>a.sourceDebt===b.ref)),b=>b.cash||0)
  const buffer=(plan.otherPay||0)+(plan.spending||0)+(plan.saving||0)
  const before=sum(calendar.filter(x=>x.due<payday),x=>x.pay)
  const daily=Math.floor((p.cash-before-buffer)/days)
  const due=sum(rows,x=>x.pay||0)+p.dues
  const warning=conn&&(!sourceBook||syncIssue)?'รอซิงก์ · ยอดอาจไม่ครบ':rows.some(x=>x.n==null)?'ยังมียอดรอตรวจ · รวมเฉพาะที่ทราบ':'ประมาณจากข้อมูลที่บันทึก'
- return {cashBills,rows,own,calendar,payday,days,before,buffer,daily,reserve,warning,...p,worth:p.worth-debt,debt:p.debt+debt,dues:due}
+ return {pendingBills,uncovered,cashBills,rows,own,calendar,payday,days,before,buffer,daily,reserve,warning,...p,worth:p.worth-debt,debt:p.debt+debt,dues:due}
 }
 function debtPanel(full=false){
  const p=overview(),show=n=>hidden?'••••':fmt(n)
@@ -402,9 +428,10 @@ function debtPanel(full=false){
 }
 function budget(){
  const p=overview(),v=d.plan||{}
+ const payroll=conn&&sourceBook?legacyPay(sourceDocs,sourceBook.current):null
  const bills=p.calendar.map(x=>row(x.title,fmt(x.pay),(x.due<today()?'ตรวจงวดที่ผ่านมา · ':'')+(x.estimated?'วางแผน ':'')+thai(x.due))).join('')
- const inputs=money('salary','เงินเดือนสุทธิ', (v.salary||0)/100,0)+input('payDay','วันที่เงินออก · 0 ใช้รอบชีตหรือวันที่ 25','number',v.payDay||0,'required min="0" max="31" step="1"')+money('saving','เงินที่ต้องการกันออมต่อเดือน',(v.saving||0)/100,0)+money('boost','ลองโปะเพิ่มต่อเดือน',(v.boost||0)/100,0)
- modal('แผนเงินเดือน',row('วันเงินออกถัดไป',thai(p.payday))+row('บิลก่อนเงินออก',fmt(p.before))+row('งบอื่น ค่างวดอื่น และเงินออม',fmt(p.buffer))+
+ const inputs=money('salary','เงินเดือนสุทธิ', (v.salary??cents(payroll?.net??0))/100,0)+input('payDay','วันที่เงินออก · 0 ใช้รอบชีตหรือวันที่ 25','number',v.payDay||0,'required min="0" max="31" step="1"')+money('saving','เงินที่ต้องการกันออมต่อเดือน',(v.saving||0)/100,0)+money('boost','ลองโปะเพิ่มต่อเดือน',(v.boost||0)/100,0)
+ modal('แผนเงินเดือน',(payroll?.net!=null&&!hidden?row('เงินเดือนจากแอปเดิม',fmt(cents(payroll.net)),payroll.source+' · ตรวจสอบก่อนบันทึก'):'')+row('วันเงินออกถัดไป',thai(p.payday))+row('บิลก่อนเงินออก',fmt(p.before))+row('งบอื่น ค่างวดอื่น และเงินออม',fmt(p.buffer))+
  head('ปฏิทินบิลและงวดถัดไป')+(bills||'<p>ยังไม่มีวันที่ชำระ</p>')+
  head('จัดสรรทุกเดือน')+inputs+'<small>ใช้คำนวณแผนเท่านั้น ไม่มีการโอนเงินหรือบันทึกรายการอัตโนมัติ</small>',async f=>{
   await change(copy=>{copy.plan||={};Object.assign(copy.plan,{salary:cents(f.salary),payDay:+f.payDay,saving:cents(f.saving),boost:cents(f.boost)})})
@@ -434,7 +461,7 @@ function dailyAccount(){
 function hero(){
  const a=dailyAccount(),show=n=>hidden?'••••':fmt(n)
  return `<section class="hero">${landscape()}<div class="between"><span>เงินกินใช้วันนี้</span>${btn(hidden?'แสดงยอด':'ซ่อนยอด','hide','icon','eye')}</div><div class="big">${a?show(balance(d,a.id)):'—'}</div><button class="why" data-act="dailybank"><span style="overflow-wrap:anywhere">${a?esc(a.title):'เลือกบัญชี'} · เปลี่ยนบัญชี</span> ${icon('next')}</button><small>เฉพาะยอดบัญชีนี้ ก่อนหักบิล</small>
- <div class="split"><div><small>รวมทุกบัญชีและบัตร</small>${show(position(d).cash)}</div><div><small>ภาระจากชีต</small>${conn&&sourceBook?show(overview().reserve):'รอซิงก์'}</div></div><button class="why" data-act="why">ดูยอดแยกบัญชีและบิล ${icon('next')}</button></section>`
+ <div class="split"><div><small>รวมทุกบัญชีและบัตร</small>${show(position(d).cash)}</div><div><small>บิลเงินสดค้างรอบนี้</small>${conn&&sourceBook?show(overview().reserve):'รอซิงก์'}</div></div><button class="why" data-act="why">ดูยอดแยกบัญชีและบิล ${icon('next')}</button></section>`
 }
 function parseSlip(raw){
  const s=raw.replace(/[๐-๙]/g,c=>String(c.charCodeAt(0)-3664)).replace(/(\d),(?=\d{3}\b)/g,'$1')
@@ -1057,10 +1084,10 @@ function route(act){
  case 'why':{
   const x=forecast(d)[0],p=overview(),a=dailyAccount()
   const show=n=>hidden?'••••':fmt(n)
-  const parts=p.cashBills.map(b=>row(b.title,show(b.cash),b.due?thai(b.due):'ยังไม่ระบุวัน')).join('')+p.rows.filter(b=>b.due&&b.due.slice(0,7)<=ym()&&b.pay).map(b=>row(b.title,show(b.pay),thai(b.due))).join('')
+  const parts=p.pendingBills.map(b=>row(b.title,b.cash==null?'รอยอด':show(b.cash),[b.due?thai(b.due):'ยังไม่ระบุวัน',b.estimated?'ประมาณ':''].filter(Boolean).join(' · '))).join('')
   return modal('ที่มาของยอดวันนี้',(a?row(a.title,show(balance(d,a.id)),'บัญชีกินใช้ · ก่อนหักบิล'):'')+
   '<details open><summary>ทุกบัญชีรวมบัตร</summary>'+d.accounts.map(b=>row(b.title,show(balance(d,b.id)),b.type)).join('')+row('ยอดรวม',show(p.cash))+'</details><h3>ภาระจากชีต</h3>'+parts+
-  row('รวมจากชีต',conn&&sourceBook?show(p.reserve):'รอซิงก์',p.warning)+row('รายจ่ายประจำที่เหลือ',show(x.spent))+row('ค่างวดในสมุด',show(x.paid))+row('งบอื่นและออม',show(p.buffer))+row('ยอดรวมทุกบัญชีหลังกันงบ',show(p.cash-x.paid-x.spent-p.reserve-p.buffer),'รวมบัญชีที่กันเงินไว้เพื่อวัตถุประสงค์อื่นด้วย')+'<p>ยอดนี้แยกจากบัญชีกินใช้ ไม่รวมรายรับในอนาคตและบิลอ้างอิงที่ยังไม่ได้ผูกกับรายการจริง</p>')
+  row('บิลเงินสดค้างรอบนี้',conn&&sourceBook?show(p.reserve):'รอซิงก์',p.warning)+row('บิลที่ยังไม่ผูกกับสมุด',show(p.uncovered),'ใช้ส่วนนี้หักจากยอดรวมเพื่อกันซ้ำ')+row('รายจ่ายประจำที่เหลือ',show(x.spent))+row('ค่างวดในสมุด',show(x.paid))+row('งบอื่นและออม',show(p.buffer))+row('ยอดรวมทุกบัญชีหลังกันงบ',show(p.cash-x.paid-x.spent-p.uncovered-p.buffer),'รวมบัญชีที่กันเงินไว้เพื่อวัตถุประสงค์อื่นด้วย')+'<p>ยอดนี้แยกจากบัญชีกินใช้ ไม่รวมรายรับในอนาคตและบิลอ้างอิงที่ยังไม่ได้ผูกกับรายการจริง</p>')
  }
  case 'new':return modal('บันทึกรายการ',actions())
  case 'account':return editAccount(d.accounts.find(x=>x.id===i))
