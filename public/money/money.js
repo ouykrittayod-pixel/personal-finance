@@ -499,10 +499,12 @@ function profileDetails(ref,calc){
  const limit=Number(o.limit)
  return (o.lender?row('ผู้ให้สินเชื่อ',String(o.lender)):'')+
  (limit>0?row('วงเงิน',baht(limit))+(calc?.n!=null?row('วงเงินเหลือโดยประมาณ',fmt(Math.round(limit*100)-calc.n),'วงเงินลบยอดตามรอบ ไม่รวมรายการรอตัด'):''):'')+
+ (Number.isFinite(o.rate)&&o.model!=='monthly_interest'?row('อัตราดอกเบี้ยตามสัญญา',Number((o.rate*100).toFixed(5))+'%'):'')+
+ (Number.isFinite(o.minPct)?row('อัตราชำระขั้นต่ำ',Number((o.minPct*100).toFixed(5))+'%'):'')+
  (o.closeDay?row('วันตัดรอบ',String(o.closeDay)):'')+(o.dueDay?row('วันครบกำหนด',String(o.dueDay)):'')+
- (o.feeRate!=null?row('อัตราค่าธรรมเนียม',o.feeRate+'%'):'')+
+ (o.feeRate!=null?row('อัตราค่าธรรมเนียม',Number((o.feeRate*100).toFixed(5))+'%'):'')+
  list(o.rules).filter(x=>typeof x==='string').map(x=>'<p>'+esc(x)+'</p>').join('')+
- list(o.statements||o.stmts).filter(Boolean).map(x=>row('ใบแจ้งยอด '+(x.date||''),baht(x.balance),'ขั้นต่ำ '+baht(x.min)+' · ดอกเบี้ย '+baht(x.interest)+' · กำหนด '+(x.due||'—'))).join('')+
+ [...list(o.statements||o.stmts),o.stmt].filter((x,i,all)=>x&&all.findIndex(y=>y?.due===x.due&&y?.date===x.date)===i).map(x=>row('ใบแจ้งยอด '+(x.date||''),baht(x.balance??x.amount),'ขั้นต่ำ '+baht(x.min)+' · ดอกเบี้ย '+baht(x.interest)+' · กำหนด '+(x.due||'—'))).join('')+
  list(o.events).filter(Boolean).map(x=>row(x.type||'ประวัติ',baht(x.amount),x.date||'')).join('')
 }
 function hero(){
