@@ -16,7 +16,7 @@ const icon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]||
 const btn=(text,act,cls='soft',ic='')=>`<button type="button" data-act="${esc(act)}" class="${cls}">${ic?icon(ic):''}<span>${esc(text)}</span></button>`
 const head=(name,action='')=>`<div class="between"><h2>${esc(name)}</h2>${action}</div>`
 const card=(name,content,action='')=>`<section class="panel">${head(name,action)}${content}</section>`
-const row=(name,value,sub='',act='',badge='',tone='')=>`<${act?'button':'div'} class="row ${tone}" ${act?'data-act="'+esc(act)+'"':''}>${badge}<span class="grow">${esc(name)}<small>${esc(sub)}</small></span><b>${esc(value)}</b></${act?'button':'div'}>`
+const row=(name,value,sub='',act='',badge='',tone='')=>`<${act?'button':'div'} class="row ${tone}" ${act?'type="button" data-act="'+esc(act)+'"':''}>${badge}<span class="grow">${esc(name)}<small>${esc(sub)}</small></span><b>${esc(value)}</b></${act?'button':'div'}>`
 const input=(key,label,type='text',value='',attrs='required maxlength="90"')=>`<label>${esc(label)}<input type="${type}" name="${key}" value="${esc(value)}" ${attrs}></label>`
 const money=(key,label='จำนวนเงิน (บาท)',v='',min=0.01)=>input(key,label,'number',v,`required min="${min}" max="999999999" step="0.01" inputmode="decimal"`)
 const select=(key,title,options,val)=>`<label>${title}<select name="${key}" required>${options.map(([k,t])=>`<option value="${esc(k)}" ${k===val?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`
@@ -210,11 +210,36 @@ function institution(a){
  const tag=tags.find(x=>x[0].test(a.title))
  return tag?`<i class="mark monogram" style="background:${tag[2]}">${tag[1]}</i>`:marker(a.type==='บัตรเครดิต'?'debt':'bank')
 }
+function bankReview(a){
+ const rows=d.tx.filter(t=>!t.history&&(t.from===a.id||t.to===a.id)).reverse().sort((x,y)=>y.date.localeCompare(x.date))
+ const old=oldData('accounts').items?.filter(x=>x.name===a.title)
+ const n=balance(d,a.id)
+ modal(a.title,row('ยอดตั้งต้น',fmt(a.open))+row('เงินเข้า',fmt(sum(rows.filter(t=>t.to===a.id),t=>t.n)))+row('เงินออก',fmt(-sum(rows.filter(t=>t.from===a.id),t=>t.n)))+row('คงเหลือในสมุด',fmt(n))+
+ (old?.length===1&&Number.isFinite(old[0].amount)?row('Legacy',fmt(cents(old[0].amount)),'ส่วนต่างสมุด − Legacy '+fmt(n-cents(old[0].amount))):'')+
+ '<p>แตะเงินออกเพื่อแก้บัญชีต้นทาง ตรวจเงินเข้าและรายการซ้ำก่อนแก้ ประวัติที่นำเข้าอย่างเดียวไม่มีผลต่อยอด</p>'+
+ rows.map(t=>row(t.title,fmt(t.from===a.id?-t.n:t.n),thai(t.date)+(t.from===a.id?' · ตรวจต้นทาง':''),t.from===a.id?'origin:'+t.id:'')).join(''))
+}
+function originReview(t){
+ check(t&&!t.history&&t.from)
+ const m=d.checks?.find(x=>x.tx===t.id)
+ const hits=Object.entries(sourceDocs||{}).filter(([k])=>k.startsWith('cycles/')).flatMap(([k,v])=>Object.entries(v.data?.bills||{}).filter(([b,x])=>x?.paid&&x.acct&&x.date===t.date&&Math.round(x.amount*100)===t.n&&(!m||(k==='cycles/'+m.cycle&&m.bill===b))).map(([,x])=>x.acct))
+ const targets=d.accounts.filter(a=>a.id!==t.from&&a.id!==t.to&&a.type!=='บัตรเครดิต')
+ const before=JSON.stringify(d)
+ modal('ตรวจบัญชีต้นทาง',row(t.title,fmt(t.n),thai(t.date))+
+ row('คืนยอดให้ '+accountName(t.from),fmt(balance(d,t.from)+t.n),'ยอดหลังแก้')+
+ (hits.length===1?row('บิล Legacy วันและยอดเดียวกัน','',hits[0]):'')+
+ '<p>เลือกบัญชีตามสลิป ยอดด้านล่างคือยอดหลังหักแล้ว การแก้จะคงบิลและหลักฐานเดิม</p>'+
+ select('source','บัญชีที่จ่ายจริง',[['','เลือกบัญชี'],...targets.map(a=>[a.id,a.title+' · '+fmt(balance(d,a.id)-t.n)])]),async f=>{
+ check(before===JSON.stringify(d)&&targets.some(a=>a.id===f.source),'ข้อมูลเปลี่ยน กรุณาตรวจใหม่')
+ check(!d.tx.some(x=>!x.history&&x.from===f.source&&x.date===t.date&&x.n===t.n&&x.title===t.title),'พบรายการซ้ำในบัญชีปลายทาง')
+ await change(copy=>{copy.tx.find(x=>x.id===t.id).from=f.source})
+ },'แก้บัญชีต้นทาง')
+}
 function accounts(short=false){
  const items=short?d.accounts.slice(0,4):d.accounts
  return (short?'':snapshotPanel(d.snapshots?.at(-1),'bank'))+card('บัญชีของฉัน','<div class="wallet20">'+items.map(a=>{
  const credit=a.type==='บัตรเครดิต',n=balance(d,a.id)
- return row(a.title,hidden?'••••':fmt(credit?Math.abs(n):n),credit?(n>0?'บัตรเครดิต · จ่ายเกิน':'บัตรเครดิต · ยอดหนี้'):a.type+' · '+(a.id===dailyAccount()?.id?'กินใช้':a.purpose||'ทั่วไป'),'account:'+a.id,institution(a),credit?'credit20':'')
+ return row(a.title,hidden?'••••':fmt(credit?Math.abs(n):n),credit?(n>0?'บัตรเครดิต · จ่ายเกิน':'บัตรเครดิต · ยอดหนี้'):a.type+' · '+(a.id===dailyAccount()?.id?'กินใช้':a.purpose||'ทั่วไป'),'account:'+a.id,institution(a),credit?'credit20':'')+(!credit&&!hidden&&(!short||n<0)?btn(n<0?'ยอดติดลบ · ตรวจเงินเข้าออก':'ตรวจเงินเข้าออก','audit:'+a.id,n<0?'soft full red':'link full'):'')
  }).join('')+'</div>'+(d.accounts.length>items.length?btn('ดูทั้งหมด '+d.accounts.length+' บัญชี','bank','link'):'')+(!items.length?'<p>เพิ่มบัญชีแรกเพื่อเริ่มบันทึกรายการ</p>':''),btn('เพิ่ม','account','link','plus'))
 }
 function actions(){
@@ -347,6 +372,7 @@ function billDialog(i,cycle=billPeriod||sourceBook.current){
  if(!b.ref&&!b.card)for(const t of d.tx.filter(t=>!t.history&&!t.partBill&&t.kind==='out'&&t.date>=book.start&&t.date<book.next&&!d.checks?.some(x=>x.tx===t.id)))options.push(['reuse:'+t.id,'ใช้รายการเดิม · '+thai(t.date)+' '+t.title+' '+fmt(t.n)])
  if(b.card||!b.ref)options.push(['tracked','ติ๊กอย่างเดียว · ไม่หักเงิน'])
  if(!options.length)return editAccount()
+ if(!b.card&&b.cash!==0)options.unshift(['','เลือกบัญชีที่จ่ายจริง'])
  const dt=today()<book.next?today():new Date(Date.parse(book.next)-86400000).toISOString().slice(0,10)
  modal(b.title,schedule+fileField+'<small>'+esc(b.cat||'บิล')+' · '+thai(book.start)+'</small>'+
  (b.card?'<p>ตัดผ่านบัตร บันทึกสถานะเท่านั้นเพื่อไม่หักเงินสดซ้ำ</p>':'<p>เลือกบัญชีเพื่อหักเงินจริงในสมุด หรือใช้รายการเดิมที่ตรงกันถ้ามี</p>')+
@@ -957,7 +983,7 @@ async function audit(onlyDebts=false){
  readSource(docs)
  comparison=reconcile(d,docs)
  const {contracts,balances,hasAccounts,hasDebts,matched,missing,skipped,unmatched}=comparison
- const accountRows=balances.map(x=>row(x.title,Number.isSafeInteger(x.open)?fmt(x.open):'ตรวจยอดเดิม',!x.match?'ไม่พบชื่อในสมุด':x.open===x.match.open?'ยอดตั้งต้นตรงกัน':'ยอดตั้งต้นในสมุด '+fmt(x.match.open))).join('')
+ const accountRows=balances.map(x=>row(x.title,Number.isSafeInteger(x.open)?fmt(x.open):'ตรวจยอดเดิม',!x.match?'ไม่พบชื่อในสมุด':!Number.isSafeInteger(x.open)?'ตรวจยอดเดิม':x.open===balance(d,x.match.id)?'ยอดคงเหลือตรงกัน':'ในสมุด '+fmt(balance(d,x.match.id))+' · ส่วนต่าง '+fmt(balance(d,x.match.id)-x.open))).join('')
  const debtRows=contracts.map((x,i)=>row(x.title,x.linked?'จับคู่แล้ว':x.same?'ชื่อใกล้เคียง':'ตรวจสอบ',models[x.model]||'สัญญาเดิม','review:'+i)).join('')
  if(onlyDebts)return portfolio()
  const duplicateCount=xs=>xs.length-new Set(xs).size
@@ -1056,7 +1082,7 @@ function transaction(k,l){
  const rule=k==='rule',date=rule||l||m===ym()?today():m+'-01',opts=d.accounts.map(a=>[a.id,a.title+' · '+fmt(balance(d,a.id))])
  const recent=k==='out'?[...new Map(d.tx.slice().reverse().filter(t=>t.kind==='out'&&!t.history&&!t.sourcePayment&&!d.checks?.some(x=>x.tx===t.id)).map(t=>[t.title,t])).keys()].slice(0,4):[]
  const chips=recent.length?'<div class="fast">'+recent.map((t,i)=>btn(t,'quickfill:'+i,'soft')).join('')+'</div>':''
- modal(kinds[k],chips+money('n','จำนวนเงิน (บาท)',l?l.payment/100:'')+(rule?select('kind','ทำซ้ำทุกเดือน',[['in','รายรับ'],['out','รายจ่าย']]):'')+(l?select('reason',l.title,[['ค่างวด','ค่างวด'],['โปะ','โปะเพิ่ม']]):input('title','รายละเอียด'))+select('acct',k==='move'?'จากบัญชี':'บัญชี',opts)+(k==='move'?select('to','เข้าบัญชี',opts,opts[1][0]):'')+(rule||k==='out'?groupSelect():'')+input('date',rule?'เริ่มวันที่':'วันที่','date',date,`required min="${l?.start||'1900-01-01'}" max="${rule?'2100-12-31':today()}"`)+(rule?'':fileField),async f=>{
+ modal(kinds[k],chips+money('n','จำนวนเงิน (บาท)',l?l.payment/100:'')+(rule?select('kind','ทำซ้ำทุกเดือน',[['in','รายรับ'],['out','รายจ่าย']]):'')+(l?select('reason',l.title,[['ค่างวด','ค่างวด'],['โปะ','โปะเพิ่ม']]):input('title','รายละเอียด'))+select('acct',k==='move'?'จากบัญชี':'บัญชี',[['','เลือกบัญชี'],...opts])+(k==='move'?select('to','เข้าบัญชี',[['','เลือกบัญชี'],...opts]):'')+(rule||k==='out'?groupSelect():'')+input('date',rule?'เริ่มวันที่':'วันที่','date',date,`required min="${l?.start||'1900-01-01'}" max="${rule?'2100-12-31':today()}"`)+(rule?'':fileField),async f=>{
   const kind=rule?f.kind:k,item={id:id(),title:l?l.title+' · '+f.reason:f.title.trim(),n:cents(f.n),kind,date:f.date,from:kind==='in'?null:f.acct,to:kind==='in'?f.acct:f.to||null}
   check(item.title&&(!item.from||item.from!==item.to),'ตรวจชื่อรายการและบัญชี')
   if(l){item.loan=l.id;item.extra=f.reason==='โปะ'}
@@ -1305,6 +1331,8 @@ function route(act){
  const [k,i]=act.split(':'),l=d?.debts.find(x=>x.id===i),t=d?.tx.find(x=>x.id===i)
  if(Object.hasOwn(nav,k)){if(d){pop.close();view=k;filter='all';scrollTo(0,0);render()}return}
  switch(k){
+ case 'audit':return bankReview(d.accounts.find(a=>a.id===i))
+ case 'origin':return originReview(t)
  case 'statement':return statementImport()
  case 'snowball':case 'avalanche':highestFirst=k==='avalanche';break
  case 'past':case 'future':return analyticDetail(+i,k==='future')

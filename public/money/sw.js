@@ -1,5 +1,5 @@
-const CACHE='money-shell-gh20-0-0'
-const pages=['./','./?view=sync','money.css?v=200','money.js?v=200','index.html','legacy.html','money.css','money.js','ledger.js','reports.js','manifest.webmanifest','wallet.png','icon-192.png','icon-512.png']
+const CACHE='money-shell-gh20-1-0'
+const pages=['./','./?view=sync','money.css?v=201','money.js?v=201','index.html','legacy.html','money.css','money.js','ledger.js','reports.js','manifest.webmanifest','wallet.png','icon-192.png','icon-512.png']
 const assets=pages.map(p=>new URL(p,self.registration.scope).href)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const c=await caches.open(CACHE)
