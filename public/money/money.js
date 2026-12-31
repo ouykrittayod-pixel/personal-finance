@@ -239,7 +239,7 @@ function accounts(short=false){
  const items=short?d.accounts.slice(0,4):d.accounts
  return (short?'':snapshotPanel(d.snapshots?.at(-1),'bank'))+card('บัญชีของฉัน','<div class="wallet20">'+items.map(a=>{
  const credit=a.type==='บัตรเครดิต',n=balance(d,a.id)
- return row(a.title,hidden?'••••':fmt(credit?Math.abs(n):n),credit?(n>0?'บัตรเครดิต · จ่ายเกิน':'บัตรเครดิต · ยอดหนี้'):a.type+' · '+(a.id===dailyAccount()?.id?'กินใช้':a.purpose||'ทั่วไป'),'account:'+a.id,institution(a),credit?'credit20':'')+(!credit&&!hidden&&(!short||n<0)?btn(n<0?'ยอดติดลบ · ตรวจเงินเข้าออก':'ตรวจเงินเข้าออก','audit:'+a.id,n<0?'soft full red':'link full'):'')
+ return row(a.title,hidden?'••••':fmt(credit?Math.abs(n):n),credit?(n>0?'บัตรเครดิต · จ่ายเกิน':'บัตรเครดิต · ยอดหนี้'):a.type+' · '+(a.id===dailyAccount()?.id?'กินใช้':a.purpose||'ทั่วไป'),'account:'+a.id,institution(a),credit?'credit20':'')+(!credit&&!hidden&&(!short||n<0)?btn(n<0?'ยอดติดลบ · ตรวจเงินเข้าออก':'ตรวจเงินเข้าออก','bankreview:'+a.id,n<0?'soft full red':'link full'):'')
  }).join('')+'</div>'+(d.accounts.length>items.length?btn('ดูทั้งหมด '+d.accounts.length+' บัญชี','bank','link'):'')+(!items.length?'<p>เพิ่มบัญชีแรกเพื่อเริ่มบันทึกรายการ</p>':''),btn('เพิ่ม','account','link','plus'))
 }
 function actions(){
@@ -1331,7 +1331,7 @@ function route(act){
  const [k,i]=act.split(':'),l=d?.debts.find(x=>x.id===i),t=d?.tx.find(x=>x.id===i)
  if(Object.hasOwn(nav,k)){if(d){pop.close();view=k;filter='all';scrollTo(0,0);render()}return}
  switch(k){
- case 'audit':return bankReview(d.accounts.find(a=>a.id===i))
+ case 'bankreview':return bankReview(d.accounts.find(a=>a.id===i))
  case 'origin':return originReview(t)
  case 'statement':return statementImport()
  case 'snowball':case 'avalanche':highestFirst=k==='avalanche';break
