@@ -29,7 +29,7 @@ it.skipIf(!existsSync(chrome))('fits all finance views on phones and desktop',()
    "const parsed=parseSlip('ค่าอาหาร 1,234.50 บาท 23 ธ.ค. 2569');if(parsed.when!=='2026-12-23'||parsed.amount!=='1234.50'||parseSlip('ใบแจ้งหนี้').kind!=='due')throw Error('parser');route('inbox');if(!pop.querySelector('input[multiple]'))throw Error('inbox');pop.close();d.inbox=[{...parsed,id:'demo9',title:'ค่าอาหาร'}];route('inspect:demo9');if(pop.querySelector('[name=amount]').value!=='1234.50')throw Error('review');pop.close();",
    "document.title='PASS'}catch(err){document.title='FAIL '+err.message}"
   ].join('\n')
-  const html=file('index.html').replace(/<link[^>]*>/gi,'').replace('</head>',()=>'<style>'+file('money.css')+'</style></head>').replace(/<script type="module"[^>]*><\/script>/,()=>'<script type="module">'+code+'\n'+checks+'</script>')
+  const html=file('book.html').replace(/<link[^>]*>/gi,'').replace('</head>',()=>'<style>'+file('money.css')+'</style></head>').replace(/<script type="module"[^>]*><\/script>/,()=>'<script type="module">'+code+'\n'+checks+'</script>')
   const f=join(dir,'screen.html')
   const frame=html.replaceAll('&','&amp;').replaceAll('"','&quot;')
   writeFileSync(f,'<title>WAIT</title>'+[360,390,1180].map(w=>'<iframe width="'+w+'" height="830" srcdoc="'+frame+'"></iframe>').join('')+'<script>setTimeout(()=>document.title=Array.from(document.querySelectorAll("iframe"),x=>x.contentDocument.title).join(","),1600)</script>')
