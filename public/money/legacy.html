@@ -195,7 +195,7 @@
   } };
 
   let resolveDb; const dbP = new Promise((ok) => { resolveDb = ok; });
-  function markReady() { ready = true; hide(); resolveDb(db); }
+  function markReady() { ready = true; hide(); if(LS.get(pinKey)){if(document.body)coverScreen();else document.addEventListener("DOMContentLoaded",coverScreen,{once:true})} resolveDb(db); }
   window.claude = { use: (n) => n === "db" ? dbP : n === "assets" ? dbP.then(() => assets) : n === "mcp" ? dbP.then(() => mcp) : Promise.resolve(null) };
 
   /* ---------- หน้าเชื่อมต่อ ---------- */
@@ -203,6 +203,46 @@
   // Local privacy curtain only. No additional credentials or account changes.
   let cover, idleTimer, lastUse=Date.now();
   const coverKey="money.coverMinutes";
+  const pinKey="legacy.screen.pin.v1";
+  async function pinDigest(pin,salt){
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveBits"]);
+    return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",salt:new Uint8Array(salt),iterations:600000,hash:"SHA-256"},key,256))));
+  }
+  window.uxPinSettings=()=>{
+    const d=document.createElement("dialog"),old=LS.get(pinKey)
+    d.id="uxPin";d.innerHTML='<form><h2>PIN พักหน้าจอ</h2><p>ใช้เฉพาะเครื่องนี้เมื่อเปิดแอปหรือซ่อนจอ ไม่เข้ารหัสข้อมูล โปรดใช้เลขที่ต่างจากรหัสธนาคาร</p>'+(old?'<label>PIN เดิม<input class="inp" type="password" inputmode="numeric" name="prior" required pattern="[0-9]{6}"></label>':'')+'<label>PIN ใหม่ 6 หลัก<input class="inp" type="password" inputmode="numeric" name="next" required pattern="[0-9]{6}"></label><label>ยืนยัน PIN ใหม่<input class="inp" type="password" inputmode="numeric" name="again" required pattern="[0-9]{6}"></label><p role="alert"></p><div class="uxTools"><button class="btn primary">บันทึก</button>'+(old?'<button class="btn" value="off" formnovalidate>ปิด PIN</button>':'')+'<button class="btn" type="button">ยกเลิก</button></div></form>'
+    document.body.append(d);d.onclose=()=>d.remove();d.querySelector('[type=button]').onclick=()=>d.close()
+    d.querySelector("form").onsubmit=async e=>{
+      e.preventDefault();const a=e.target.elements,off=e.submitter?.value==="off",msg=t=>d.querySelector("[role=alert]").textContent=t
+      try{
+       if(old&&await pinDigest(a.prior.value,old.salt)!==old.hash)return msg("PIN เดิมไม่ตรง")
+       const pin=a.next.value
+       if(!off&&(!/^[0-9]{6}$/.test(pin)||pin!==a.again.value))return msg("ตรวจ PIN ใหม่ทั้งสองช่อง")
+       const salt=Array.from(crypto.getRandomValues(new Uint8Array(16))),record=off?null:{salt,hash:await pinDigest(pin,salt)}
+       if(!d.open||cover?.open||JSON.stringify(LS.get(pinKey))!==JSON.stringify(old))return msg("ปิดแล้วเปิดหน้าตั้งค่าอีกครั้ง")
+       if(!LS.set(pinKey,record))return msg("เครื่องนี้ไม่อนุญาตให้จำค่า")
+       d.close();tell(off?"ปิด PIN แล้ว":"ตั้ง PIN พักหน้าจอแล้ว")
+      }catch{msg("อุปกรณ์นี้ยังตั้ง PIN ไม่ได้")}
+    };d.showModal()
+  }
+  function pinPad(d,record,unlock){
+    d.innerHTML='<div><h2>เงินของฉัน</h2><p>ใส่ PIN พักหน้าจอ 6 หลัก</p><b aria-live="polite"></b><div class="uxPad">'+[1,2,3,4,5,6,7,8,9,"ล้าง",0,"⌫"].map(x=>'<button class="btn">'+x+'</button>').join("")+'</div><p role="alert"></p></div>'
+    let pin="",busy=false,tries=0
+    const dots=()=>d.querySelector("b").textContent="● ".repeat(pin.length)+"○ ".repeat(6-pin.length)
+    dots()
+    async function press(x){
+     if(busy)return
+     pin=x==="ล้าง"?"":x==="⌫"?pin.slice(0,-1):pin+x;dots()
+     if(pin.length!==6)return
+     busy=true
+     try{if(await pinDigest(pin,record.salt)===record.hash)return unlock()}catch{}
+     pin="";dots();const wait=++tries>=5?30:1
+     d.querySelector("[role=alert]").textContent="PIN ไม่ตรง · รอ "+wait+" วินาที"
+     setTimeout(()=>{busy=false;d.querySelector("[role=alert]").textContent=""},wait*1000)
+    }
+    d.onclick=e=>{if(e.target.tagName==="BUTTON")press(e.target.textContent)}
+    d.onkeydown=e=>{if(/^[0-9]$/.test(e.key)||e.key==="Backspace"){e.preventDefault();press(e.key==="Backspace"?"⌫":e.key)}}
+  }
   function coverScreen(){
     if(!ready || box || cover?.open || !document.body || recovering)return;
     cover=document.createElement("dialog");
@@ -212,6 +252,7 @@
     document.body.append(cover);
     cover.oncancel=e=>e.preventDefault();
     cover.querySelector("button").onclick=()=>{cover.close();cover.remove();lastUse=Date.now();armCover()};
+    if(LS.get(pinKey))pinPad(cover,LS.get(pinKey),cover.querySelector("button").onclick);
     cover.showModal();
   }
   function armCover(){
@@ -621,10 +662,10 @@ details.ptrip > summary::before { content: "▸"; color: var(--muted); width: 10
       <button class="theme-btn" id="themeBtn" title="สลับโหมดสว่าง/มืด">◐ สลับโหมดสี</button>
     </div>
   </aside>
-  <div class="phoneBar"><button type="button" class="btn sm" data-cover>ซ่อนหน้าจอ</button><span id="phoneSync" role="status">กำลังโหลด…</span></div><main class="main" id="view"></main>
+  <div class="phoneBar"><b>เงินของฉัน</b><button type="button" class="btn sm" data-cover>ซ่อนหน้าจอ</button><span id="phoneSync" role="status">กำลังโหลด…</span></div><main class="main" id="view"></main>
 </div>
 <nav class="bottombar" aria-label="เมนูหลัก" id="bottomnav"></nav>
-<dialog id="phoneMenu" aria-label="เมนูเพิ่มเติม"><form method="dialog"><button class="btn sm" style="float:right">ปิด</button></form><h2>เพิ่มเติม</h2><div class="stack"><button class="btn" data-go="income">รายได้และเงินทดรอง</button><button class="btn" data-go="overview">ภาพรวมและแนวโน้ม</button><button class="btn" data-go="plan">แผนโปะหนี้</button><button class="btn" data-go="setup">ตั้งค่าและข้อมูลสำรอง</button><button class="btn" id="phoneTheme">สลับโหมดสี</button></div></dialog>
+<dialog id="phoneMenu" aria-label="เมนูเพิ่มเติม"><form method="dialog"><button class="btn sm" style="float:right">ปิด</button></form><h2>เพิ่มเติม</h2><div class="stack"><button class="btn" data-go="accounts">บัญชีของฉัน<small>ยอดเงินและประวัติแยกบัญชี</small></button><button class="btn" data-go="rental">บ้านเช่า</button><button class="btn" data-ux="history">รอบเงินเดือนย้อนหลัง</button><button class="btn" data-go="expenses">จัดการบิลประจำ</button><button class="btn" data-go="income">รายได้และเงินทดรอง</button><button class="btn" data-go="overview">ภาพรวมและแนวโน้ม</button><button class="btn" data-go="plan">แผนโปะหนี้</button><button class="btn" data-go="setup">ตั้งค่าและข้อมูลสำรอง</button><button class="btn" id="phoneTheme">สลับโหมดสี</button></div></dialog>
 <style>.screenCover[open]{position:fixed;inset:0;display:grid;place-items:center;background:var(--surface);color:var(--text);margin:0;border:0;text-align:center;max-width:none;max-height:none;width:100%;height:100%;box-sizing:border-box}.screenCover::backdrop{background:var(--surface)}.phoneBar [data-cover]{white-space:nowrap;min-height:44px}.phoneBar{display:none}#phoneMenu{border:1px solid var(--border);border-radius:20px;padding:20px;background:var(--surface);color:inherit;width:min(92vw,420px)}#phoneMenu::backdrop{background:#071f2a77}#phoneMenu button{min-height:44px}
 @media(max-width:860px){.app{flex-direction:column}.phoneBar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;font-size:14px}.phoneBar strong{white-space:nowrap}#phoneSync{font-size:12px;text-align:right;color:var(--text-2)}.bottombar button{min-height:50px;font-size:12px;min-width:0}.bottombar button[data-go="spend"] .ic{background:var(--accent);color:white;border-radius:20px;padding:1px 12px;font-size:20px}.strategy .stat{min-width:0;overflow-wrap:anywhere}.card input.inp{max-width:100%}.main .card .stat .value{font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere}}
 /* Legacy mobile layout */
@@ -688,6 +729,93 @@ details.ptrip > summary::before { content: "▸"; color: var(--muted); width: 10
 #view .lf-actions button:nth-child(2){background:var(--accent-soft);color:var(--text)}
 #view .lf-home .lf-wallet button:focus-visible{outline-color:white}
 @media(max-width:860px){#view .spend-form #spVia{width:100%;flex:1 1 100%}#view .spend-form #spSave{width:100%}#view .lf-stat{gap:5px}#view .lf-home button{font-size:14px}}
+:root{--ink:#006b58;--deep:#063d38}
+:root[data-palette=blue]{--ink:#2457aa;--deep:#182f5c}
+:root[data-theme=light],:root:not([data-theme]){--bg:#f3f7f6;--surface:#fff;--surface-2:#f7faf9;--border:#dfe9e6;--text:#173832;--text-2:#4d6562;--muted:#59716e;--accent:var(--ink);--accent-soft:color-mix(in srgb,var(--ink) 10%,white);--s1:var(--ink);--shadow:0 3px 15px #143d3208}
+:root[data-theme=dark]{--accent:#74dbbf;--accent-soft:#163e37;--muted:#a6bcb7}
+:root[data-theme=dark][data-palette=blue]{--accent:#9bc6ff;--accent-soft:#193757}
+body{line-height:1.55}
+#view .card,#modal .modal,.sidebar .navlink,#phoneMenu .btn,#connBox input,#connBox button{border-radius:16px}
+#view .card{border:1px solid var(--border);box-shadow:var(--shadow)}
+#view .page-head h1{letter-spacing:-.02em;line-height:1.4}
+#view .card-head h2{font-size:17px;line-height:1.5}
+#view :is(.row,.bill){padding-block:12px}
+#view .group-h{padding-block:10px;font-weight:650}
+#view :is(.btn,.inp),#modal :is(.btn,.inp){border-radius:12px;min-height:42px}
+#view .chip{border-radius:12px}
+#view button.chip{min-height:40px}
+#view .btn.primary,#modal .btn.primary,#connBox button,.brand .logo,#bottomnav button:nth-child(3) .ic,#view .lf-actions button:first-child{background:var(--ink);color:white;border-color:var(--ink)}
+#view .lf-wallet,#view .stat.hero,.uxHero{background:radial-gradient(circle at 110% -60%,#47b59555 0 47%,transparent 47.3% 54%,#77dbb322 54.3% 69%,transparent 69.3%),linear-gradient(115deg,var(--deep),var(--ink));color:white;border-radius:23px;padding:20px}
+#view .stat.hero :is(.label,.value,.foot,.linklike,.muted){color:white}
+.uxHero strong{font-size:30px;display:block}
+.uxHero{margin-bottom:14px}
+#view .lf-amount{margin:0 0 2px}
+#view .lf-budget{padding-top:10px;margin-top:10px}
+#view .lf-actions{order:-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#view .lf-actions button{color:var(--accent);background:var(--accent-soft);border:0;min-height:48px}
+#view .lf-stat{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center;padding:13px 16px;gap:3px}
+#view .lf-stat small{grid-column:1/-1}
+#view .lf-stat strong{font-size:18px}
+.uxRecent{margin-bottom:14px}
+#view .uxRecent button{width:100%;color:inherit;background:transparent;border:0;border-top:1px solid var(--border);text-align:left;cursor:pointer;font:inherit}
+#view .uxRecent span{min-width:0;overflow-wrap:anywhere}
+#view .uxRecent b{white-space:nowrap}
+#view .uxRecent small,#phoneMenu small{display:block;color:var(--text-2);font-size:13px}
+#phoneMenu,#uxReceipt,#uxPin{width:min(440px,96vw);border:1px solid var(--border);border-radius:24px;background:var(--surface);color:var(--text);padding:20px;max-height:91dvh;overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:#062c2870}
+#phoneMenu .btn{display:block;text-align:left;padding:12px 15px;min-height:46px}
+#phoneMenu h2{margin:8px 0 16px}
+#uxReceipt img{width:100%;max-height:32dvh;object-fit:contain}
+#uxReceipt .inp,#uxPin .inp{display:block;width:100%;min-height:44px;font-size:16px;margin:4px 0 10px}
+#uxReceipt form{display:grid;gap:5px}
+#uxReceipt .btn,#uxPin .btn{min-height:46px}
+.uxTools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.uxTools>*{flex:1}
+.uxPad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px auto;max-width:290px}
+.uxPad button{font-size:21px;min-height:50px}
+#view #spAmt{font-size:22px;min-height:52px}
+#view #reconCard [data-led]{padding:16px 10px;background:var(--surface-2);border-radius:14px;margin:6px 0;border:1px solid var(--border)}
+#view #reconCard [data-led] .num{font-size:17px;font-weight:bold}
+#view[data-ux=checklist] .cols-main:has(#lfBills){grid-template-columns:1fr}
+#view[data-ux=checklist] .cols-main:has(#lfBills)>.stack:nth-child(2){display:none}
+#view .stat .value{overflow-wrap:anywhere}
+#view .grid>*,#view .stack>*{min-width:0}
+#bottomnav svg{width:22px;height:22px;display:block}
+#bottomnav button{border-radius:14px;min-height:54px;justify-content:center;font-size:12px;gap:4px}
+#bottomnav button:nth-child(3) .ic{border-radius:13px;padding:3px 11px}
+#bottomnav{padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px #17383208}
+#connBox{border-radius:24px}
+#connBox input:focus{outline:2px solid var(--ink)}
+@media(max-width:860px){
+.phoneBar{padding:8px 14px;gap:6px;flex-wrap:wrap}
+.phoneBar b{font-size:17px}
+.phoneBar button{margin-left:auto;order:2}
+#phoneSync{font-size:12px;overflow-wrap:anywhere}
+#view .lf-home{gap:10px}
+#view .lf-side{gap:8px}
+#view .lf-wallet{padding:16px}
+#view .page-head{margin-bottom:12px}
+#view .page-head .actions{max-width:100%;flex-wrap:wrap}
+#view .cycle-nav{max-width:100%;flex-wrap:wrap}
+#view .cycle-nav select{min-width:0;flex:1}
+#view .cols-4:has(.stat){grid-template-columns:repeat(2,minmax(0,1fr))}
+#view .cols-4 .stat .value{font-size:clamp(17px,4.7vw,23px)}
+#view .cols-4 .stat.hero{grid-column:1/-1}
+#view .cols-4 .stat.hero .value{font-size:30px}
+#view .cols-4 .stat.hero~.stat:last-child{grid-column:1/-1}
+#view .card.stat{padding:13px}
+#view .stat .foot{font-size:13px}
+#modal .modal-bg{align-items:flex-end;padding:0}
+#modal .modal{width:100%!important;max-height:92dvh;overflow:auto;border-radius:24px 24px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+#modal .inp{font-size:16px;max-width:100%}
+#modal label,#view label{min-width:0}
+#view #spAmt{width:100%;flex:1 1 100%}
+#view .uxTools button{min-width:76px}
+#view .row .num{overflow-wrap:anywhere}
+#view .uxRecent button{font-size:14px}
+#view :is(button,summary,input,select){scroll-margin-block:80px}
+}
+@media(max-width:359px){#view .cols-4:has(.stat){grid-template-columns:1fr}#view .lf-stat{grid-template-columns:1fr}#view .lf-actions{grid-template-columns:1fr 1fr}}
 </style>
 <div id="modal"></div>
 <input type="file" id="attFile" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" hidden aria-label="เลือกไฟล์แนบ">
@@ -1207,6 +1335,102 @@ function balanceDetails(ym,s){
  ${rows.map(([name,n])=>`<div class="lf-line"><span>${esc(name)}</span><b>${n>0?"+":""}${money(n,2)}</b></div>`).join("")}
  <p>ส่วนต่างนี้รวมการย้ายเงินและการปรับยอด ตรวจประวัติก่อนบันทึกรายการเพิ่ม</p></details>`;
 }
+function uxShortcuts(){
+ return '<div class="lf-actions"><button data-lf="record">− จ่าย</button><button data-lf="add">＋ รับ</button><button data-lf="transfer">⇄ โอน</button><button data-ux="receipt">สลิป</button></div>'
+}
+function uxRecent(s){
+ const entries=[...(s.spend||[])].reverse().sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,3)
+ return '<section class="card uxRecent"><div class="card-head"><h2>รายจ่ายล่าสุด</h2><button class="btn sm" data-go="spend">ดูทั้งหมด ›</button></div>'+ (entries.map(x=>'<button class="row" data-recent="'+esc(x.id)+'"><span>'+esc(x.note||SPEND_CATS.find(a=>a[0]===x.cat)?.[2]||"อื่น ๆ")+'<small>'+dLabel(x.date)+' · '+esc(x.acct||x.via||"เงินสด")+'</small></span><b>−'+exactBaht(x.amount)+' ›</b></button>').join('')||'<p class="small muted">ยังไม่มีรายจ่ายในรอบนี้</p>')+'</section>'
+}
+function uxAccounts(v){
+ const ym=currentCycle(),s=cycleSummary(ym),acc=cyc(ym).accounts||[]
+ v.innerHTML='<div class="page-head"><h1>บัญชีของฉัน</h1><button class="btn" data-go="overview">ภาพรวม</button></div><div class="uxHero">รวมทุกบัญชีในสมุด<strong>'+exactBaht(sum(acc,a=>num(a.amount)||0))+'</strong><small>รวมเงินกันไว้ · แตะบัญชีเพื่อดูประวัติ</small></div>'+reconCard(ym,s)
+ bindRecon(v,ym,s)
+}
+function uxIcon(id){
+ const path={payday:"M3 10L12 3L21 10V21H15V14H9V21H3Z",checklist:"M5 3H19V21L15 18L12 21L9 18L5 21ZM9 8H15M9 12H15",spend:"M4 12H20M12 4V20",debts:"M12 3A9 9 0 1 0 21 12H12ZM16 3V8H21Z",more:"M4 12H5M11 12H12M18 12H19"}[id]
+ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>'
+}
+function uxPalette(next){
+ try{if(next)localStorage.setItem("legacy.palette",next);document.documentElement.dataset.palette=next||localStorage.getItem("legacy.palette")||"green"}catch{}
+}
+uxPalette()
+function uxDecorate(v){
+ const head=v.querySelector(".page-head")
+ if(!head)return
+ const extra={setup:'<section class="card"><h2>หน้าตาและความเป็นส่วนตัว</h2><p class="small muted">Legacy · 2027.01 R2</p><div class="uxTools"><button class="btn" data-ux="green">เขียว</button><button class="btn" data-ux="blue">น้ำเงิน</button><button class="btn" data-ux="theme">สว่าง / มืด</button></div><button class="btn" data-ux="pin">จัดการ PIN พักหน้าจอ</button><p class="small">เฉพาะเครื่องนี้ ใช้บังข้อมูลบนจอ ไม่เปลี่ยนรหัสเชื่อม Google</p></section>',
+ spend:'<div class="uxTools"><button class="btn" data-lf="add">＋ รับ</button><button class="btn" data-lf="transfer">⇄ โอน</button><button class="btn" data-ux="receipt">สลิป</button><button class="btn" data-go="accounts">บัญชี</button></div>',
+ income:'<div class="uxTools"><button class="btn primary" data-lf="add">＋ จดรายรับ</button></div>',
+ expenses:'<div class="uxTools"><button class="btn primary" data-go="checklist">‹ เช็กลิสต์จ่ายบิล</button></div>',
+ debts:'<div class="uxTools"><button class="btn" data-go="checklist">ดูบิล</button></div>',
+ overview:'<div class="uxTools"><button class="btn" data-go="accounts">ยอดแยกบัญชี</button><button class="btn" data-ux="history">ดูรอบย้อนหลัง</button></div>'}
+ if(extra[st.page])head.insertAdjacentHTML("afterend",extra[st.page])
+}
+document.addEventListener("click",e=>{
+ const x=e.target.closest("[data-ux]:not(#view),[data-recent]");if(!x)return
+ if(x.dataset.recent)return openSpendModal(currentCycle(),x.dataset.recent)
+ const k=x.dataset.ux
+ if($("#phoneMenu").open)$("#phoneMenu").close()
+ if(k==="theme")$("#themeBtn").click()
+ if(k==="blue"||k==="green")uxPalette(k)
+ if(k==="history"){st.cycle=currentCycle();go("payday");const s=$("#cSel");s?.focus();try{s?.showPicker()}catch{}}
+ if(k==="pin")window.uxPinSettings()
+ if(k==="receipt")uxReceipts()
+})
+function receiptExists(ref,hash){
+ return Object.values(st.cycles).some(c=>(c.spend||[]).some(x=>(ref&&x.receiptRef===ref)||(hash&&x.receiptHash===hash)))
+}
+function uxReceipts(){
+ const d=document.createElement("dialog");d.id="uxReceipt";d.setAttribute("aria-label","จดรายจ่ายจากสลิป")
+ document.body.append(d);let url="",queue=[],i=0,count=0
+ const clean=()=>{if(url)URL.revokeObjectURL(url);url=""}
+ d.onclose=()=>{clean();d.remove()}
+ d.innerHTML='<h2>จดจากสลิป</h2><p>เลือกรูปสลิปรายจ่ายได้หลายใบ ตรวจยอดและบัญชีทีละใบก่อนลงสมุด รูปอยู่ในเครื่องเท่านั้น</p><p class="small">บิล หนี้ และโอนระหว่างบัญชี ให้บันทึกจากเมนูของรายการนั้นเพื่อป้องกันหักซ้ำ</p><input class="inp" type="file" accept="image/*" multiple><div class="uxTools"><button class="btn" data-salary>เงินเดือน PDF</button><button class="btn" data-close>ปิด</button></div>'
+ d.querySelector("[data-close]").onclick=()=>d.close()
+ d.querySelector("[data-salary]").onclick=()=>{d.close();openSlip()}
+ d.querySelector("input").onchange=e=>{queue=Array.from(e.target.files);if(queue.length)review()}
+ d.showModal()
+ async function review(){
+ clean()
+ if(i>=queue.length){d.innerHTML='<h2>ตรวจครบแล้ว</h2><p>ลงสมุด '+count+' รายการ · ข้าม '+(i-count)+' รายการ</p><button class="btn primary">ดูรายจ่าย</button>';d.querySelector("button").onclick=()=>{d.close();go("spend")};return}
+ const f=queue[i],ym=currentCycle()
+ d.innerHTML='<p>กำลังตรวจรูป…</p>'
+ let hash=""
+ try{hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await f.arrayBuffer())),n=>n.toString(16).padStart(2,"0")).join("")}catch{}
+ if(!d.open)return
+ url=URL.createObjectURL(f)
+ const dup=receiptExists("",hash)
+ d.innerHTML='<div class="lf-line"><b>สลิป '+(i+1)+' / '+queue.length+'</b><button class="btn" data-close>ปิด</button></div><img alt="สลิปที่เลือก">'+(dup?'<p class="warn">มีรูปนี้ในสมุดแล้ว</p>':`<form><small>กรอกตามรูป · อ่านข้อความจากรูปด้วยเครื่องแล้ววางเพื่อช่วยกรอกได้</small><label>ข้อความจากสลิป (ถ้ามี)<textarea class="inp" rows="1" name="raw"></textarea></label><label>ยอดจ่าย (บาท)<input class="inp" name="amount" type="number" inputmode="decimal" required min="0.01" max="999999999" step="0.01"></label><label>วันที่บนสลิป<input class="inp" name="day" type="date" required max="${todayStr()}"></label><label>บัญชีที่จ่าย<select class="inp" name="account" required><option value="">เลือกบัญชี</option>${(cyc(ym).accounts||[]).filter(a=>!a.reserve).map(a=>'<option value="'+esc(a.name)+'">'+esc(a.name)+'</option>').join("")}</select></label><label>ชื่อรายการ<input class="inp" name="note" maxlength="100" required></label><label>หมวด<select class="inp" name="category">${SPEND_CATS.map(([k,ic,t])=>'<option value="'+k+'" '+(k==="other"?"selected":"")+'>'+ic+' '+t+'</option>').join("")}</select></label><label>เลขที่รายการ<input class="inp" autocapitalize="characters" name="ref" pattern="[a-zA-Z0-9]{8,40}" required></label><p role="alert" class="warn"></p><button class="btn primary">ตรวจและบันทึก</button></form>` )+'<button class="btn" data-skip>ข้ามใบนี้</button>'
+ d.querySelector("img").src=url;d.scrollTop=0
+ d.querySelector("[data-close]").onclick=()=>d.close()
+ d.querySelector("[data-skip]").onclick=()=>{i++;review()}
+ if(dup)return
+ const form=d.querySelector("form"),a=form.elements
+ a.raw.oninput=()=>{
+ const t=a.raw.value.replace(/[.]([ ]*)/g,(m,space,pos,src)=>/[ก-๙]/u.test(src[pos-1])?space:m),amt=t.match(/จำนวน(?:เงิน)?\s*[:：]?\s*([\d,]+\.\d{2})/),ref=t.match(/เลขที่รายการ\s*[:：]?\s*([A-Za-z0-9]{8,40})/),date=t.match(/(\d{1,2})\s*([ก-๙]+)\s*(\d{2,4})/),src=t.match(/x[-x]*?(\d{4})-?x/i)
+ if(amt)a.amount.value=amt[1].replaceAll(",","")
+ if(ref)a.ref.value=ref[1]
+ if(date){const m="มค กพ มีค เมย พค มิย กค สค กย ตค พย ธค".split(" ").indexOf(date[2])+1,y=+date[3];if(m)a.day.value=(y<100?1957+y:y>2400?y-543:y)+"-"+String(m).padStart(2,"0")+"-"+date[1].padStart(2,"0")}
+ if(src){const o=Array.from(a.account.options).find(x=>x.value.includes(src[1]));if(o)a.account.value=o.value}
+ }
+ form.onsubmit=e=>{
+ e.preventDefault()
+ const fail=t=>form.querySelector("[role=alert]").textContent=t
+ if(!st.db||st.mode==="loading"||!acctsReady()||!liveAccts())return fail("รอเชื่อมต่อและโหลดยอดบัญชีก่อน")
+ const receiptRef=a.ref.value.trim().toUpperCase(),date=a.day.value,amount=Number(a.amount.value),acct=a.account.value,yy=cycleOfDate(date),note=a.note.value.trim()
+ if(!note||!Number.isFinite(amount)||amount<=0||yy<(cfg().startCycle||ym)||date>todayStr())return fail("ตรวจชื่อ ยอด และวันที่ในรอบที่เปิดใช้งาน")
+ if(receiptExists(receiptRef,hash))return fail("พบเลขที่รายการหรือรูปซ้ำ กรุณาข้ามใบนี้")
+ const src=liveAccts().items.find(x=>x.name===acct&&!x.reserve)
+ if(!src)return fail("ตรวจบัญชีต้นทางอีกครั้ง")
+ const x={id:"s"+crypto.randomUUID(),date,amount,acct,via:"cash",cat:a.category.value,note,receiptRef,receiptHash:hash}
+ const similar=Object.values(st.cycles).some(c=>(c.spend||[]).some(y=>y.date===date&&y.acct===acct&&num(y.amount)===amount))
+ if(!confirm((similar?"พบยอดตรงกันในวันและบัญชีเดียวกัน ตรวจรายการซ้ำก่อน\n":"")+note+" · "+date+"\n"+acct+" − "+exactBaht(amount)+"\nยอดหลังจด "+exactBaht(r2(src.amount-amount))+"\nยืนยันลงสมุด?"))return
+ editCycle(yy,c=>{c.spend=[...(c.spend||[]),x];acctMove(c,acct,-amount)})
+ count++;i++;review()
+ }
+ }
+}
+
 function walletHome(ym,s){
  const {wallet,cash,spent,daily,left,days}=s.real.dayPlan;
  const bad=!wallet||wallet.amount<0, trip=tripOnDate(todayStr());
@@ -1215,26 +1439,27 @@ function walletHome(ym,s){
  const card=s.rows.filter(r=>r.card);
  return `<section class="lf-home" aria-label="สรุปรอบปัจจุบัน">
  <div class="lf-wallet">
- <div class="lf-line"><b>บัญชีกินใช้ · x9918</b><button data-lf="accounts">ดูบัญชี ›</button></div>
- <div class="lf-amount">${wallet?exactBaht(wallet.amount):"ไม่พบบัญชี"}</div>
+ <div class="lf-line"><b>${trip?"ช่วงเดินทาง":"วันนี้ยังใช้ได้"}</b><button data-lf="accounts">ดูบัญชี ›</button></div>
+ <div class="lf-amount">${bad?"รอตรวจยอด":trip?'<button data-go="spend">ดูงบทริป ›</button>':exactBaht(left)}</div>
  ${bad?`<button class="lf-warning" data-lf="accounts">${wallet?"ยอดในสมุดติดลบ ตรวจเงินเข้าและรายการโอน ›":"ตรวจชื่อบัญชีเพื่อคำนวณงบ ›"}</button>`:""}
- <div class="lf-line lf-budget"><span>${trip?"ช่วงเดินทาง": "วันนี้ใช้ได้อีก"}</span><strong>${bad?"รอตรวจยอด":trip?"ดูงบทริป":exactBaht(left)}</strong></div>
+ <div class="lf-line lf-budget"><span>กินใช้ · x9918</span><strong>${wallet?exactBaht(wallet.amount):"ไม่พบบัญชี"}</strong></div>
  <small>${bad?"พักการคำนวณงบจนกว่าจะตรวจยอด":trip?esc(trip.name):"ใช้วันนี้ "+exactBaht(spent)+" · งบ "+exactBaht(daily)+" ต่อวัน"}</small>
  <details><summary>วิธีคิดงบรายวัน</summary>ใช้ยอดที่ต่ำกว่าระหว่าง x9918 กับยอดบัญชีทั่วไปหลังหักบิลและงบทริป (${exactBaht(cash)}) ไม่รวม Dime บัญชีกันไว้ หรือรายได้ที่ยังไม่เข้า บวกคืนยอดที่ใช้วันนี้จาก x9918 ก่อนหาร ${days} วันนอกทริป แล้วหักยอดที่ใช้วันนี้</details>
  </div>
  <div class="lf-side">
- <button class="lf-stat" data-lf="bills"><span>บิลที่ต้องจ่ายเอง ›</span><strong>${exactBaht(s.toPay)}</strong><small>จ่ายหรือกันแล้ว ${s.rows.filter(r=>r.paid&&!r.card).length} รายการ · ตัดบัตร ${card.length}</small></button>
+ <button class="lf-stat" data-go="checklist"><span>บิลที่ต้องจ่ายเอง ›</span><strong>${exactBaht(s.toPay)}</strong><small>จ่ายหรือกันแล้ว ${s.rows.filter(r=>r.paid&&!r.card&&r.b.split?.payer!=="tenant").length} รายการ · ตัดบัตร ${card.length}</small></button>
  <button class="lf-stat" data-lf="income"><span>เงินเข้ารอบนี้ ›</span><strong>${exactBaht(r2(s.inNow-carry))}</strong><small>ยอดยกมา ${exactBaht(carry)} · รอเข้า ${exactBaht(s.pendingSum)}</small></button>
- <div class="lf-actions"><button data-lf="record">＋ จดรายจ่าย</button><button data-lf="add">＋ เงินเข้า</button><button data-lf="transfer">บันทึกโอน</button><button data-go="debts">ดูหนี้สิน</button></div>
+ ${uxShortcuts()}
  </div></section>
- <div class="lf-meta">${balanceDetails(ym,s)}${tenant.length?`<small>ผู้เช่ารับผิดชอบ ${exactBaht(sum(tenant,r=>r.cash))} · แยกจากบิลของฉัน</small>`:""}</div>`;
+ ${uxRecent(s)}<div class="lf-meta">${balanceDetails(ym,s)}${tenant.length?`<small>ผู้เช่ารับผิดชอบ ${exactBaht(sum(tenant,r=>r.cash))} · แยกจากบิลของฉัน</small>`:""}</div>`;
 }
 document.addEventListener("click",e=>{
  const k=e.target.closest("[data-lf]")?.dataset.lf;if(!k)return;
  if(k==="add")return openIncomeModal(currentCycle());
  if(k==="transfer")return openTransferModal(currentCycle());
- if(k==="accounts"||k==="record"){
-  if(k==="accounts"&&st.page!=="spend")st.ledOpen=everydayAccounts(currentCycle()).wallet?.name||null;
+ if(k==="accounts"){st.ledOpen=everydayAccounts(currentCycle()).wallet?.name||null;return go("accounts")}
+ if(k==="record"){
+
   if(st.page!=="spend")go("spend");
  }
  const el=document.getElementById(({accounts:"reconCard",record:"spAmt",income:"lfIncome",bills:"lfBills"})[k]);
@@ -1358,19 +1583,19 @@ function barChart(el, data, series, line, opts = {}) {
 const legend = (series, line, total) => `<div class="legend">${series.map((s) => `<span><i class="line" style="background:var(${s.color})"></i>${s.label}</span>`).join("")}${total ? `<span><i class="line" style="background:var(--text)"></i>${total}</span>` : ""}${line ? `<span><i class="line" style="background:var(${line.color})"></i>${line.label}</span>` : ""}</div>`;
 
 /* ---------------- navigation ---------------- */
-const PAGES = [["payday", "📅", "วันเงินเดือนเข้า", "เงินเข้า"], ["spend", "🍜", "ใช้จ่ายรายวัน", "ใช้จ่าย"], ["expenses", "🧾", "รายจ่ายประจำ", "รายจ่าย"], ["income", "💼", "รายได้", "รายได้"], ["debts", "🏦", "หนี้สิน", "หนี้สิน"], ["overview", "📊", "ภาพรวม", "ภาพรวม"], ["setup", "⚙️", "ตั้งค่า", "ตั้งค่า"]];
+const PAGES = [["payday","⌂","หน้าหลัก","หน้าหลัก"],["checklist","▤","บิล","บิล"],["accounts","฿","บัญชีของฉัน","บัญชี"],["rental","⌂","บ้านเช่า","บ้านเช่า"], ["spend", "🍜", "ใช้จ่ายรายวัน", "ใช้จ่าย"], ["expenses", "🧾", "รายจ่ายประจำ", "รายจ่าย"], ["income", "💼", "รายได้", "รายได้"], ["debts", "🏦", "หนี้สิน", "หนี้สิน"], ["overview", "📊", "ภาพรวม", "ภาพรวม"], ["setup", "⚙️", "ตั้งค่า", "ตั้งค่า"]];
 function renderNav() {
-  const act = (id) => st.page === id || ((st.page === "debt" || st.page === "plan") && id === "debts") || (st.page === "bill" && id === "expenses") || (st.page === "rental" && id === "income");
+  const act = (id) => st.page === id || ((st.page === "debt" || st.page === "plan") && id === "debts") || (st.page === "bill" && id === "expenses");
   $("#sidenav").innerHTML = PAGES.map(([id, ic, name]) => `<button class="navlink ${act(id) ? "active" : ""}" data-go="${id}"><span class="ic">${ic}</span>${name}</button>`).join("");
-  const tabs=[["payday","⌂","หน้าหลัก"],["expenses","▤","บิล"],["spend","＋","รายจ่าย"],["debts","◷","หนี้สิน"],["more","•••","เพิ่มเติม"]];
+  const tabs=[["payday","⌂","หน้าหลัก"],["checklist","▤","บิล"],["spend","＋","รายจ่าย"],["debts","◷","หนี้สิน"],["more","•••","เพิ่มเติม"]];
   $("#bottomnav").innerHTML=tabs.map(([id,icon,label])=>{
-    const on=id==="more" ? ["income","rental","overview","setup"].includes(st.page) : act(id);
-    return `<button class="${on?"active":""}" ${on?'aria-current="page"':""} ${id==="more"?'id="moreBtn" aria-haspopup="dialog"':'data-go="'+id+'"'}><span class="ic" aria-hidden="true">${icon}</span>${label}</button>`;
+    const on=id==="more" ? ["income","rental","overview","setup","accounts"].includes(st.page) : act(id)||id==="checklist"&&["expenses","bill"].includes(st.page);
+    return `<button class="${on?"active":""}" ${on?'aria-current="page"':""} ${id==="more"?'id="moreBtn" aria-haspopup="dialog"':'data-go="'+id+'"'}><span class="ic" aria-hidden="true">${uxIcon(id)}</span>${label}</button>`;
   }).join("");
   $("#moreBtn").onclick=()=>$("#phoneMenu").showModal();
   $("#phoneTheme").onclick=()=>$("#themeBtn").click();
 }
-document.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g) { if($("#phoneMenu").open) $("#phoneMenu").close(); if(g.dataset.go==="payday")st.cycle=currentCycle(); go(g.dataset.go); if(g.closest("#bottomnav") && g.dataset.go==="spend") $("#spAmt")?.focus(); } if (e.target.closest("[data-slip]")) openSlip(); const dg = e.target.closest("[data-debtgo]"); if (dg) { e.preventDefault(); openDebt(dg.dataset.debtgo); } const bg = e.target.closest("[data-billgo]"); if (bg) { e.preventDefault(); openBill(bg.dataset.billgo); } });
+document.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g) { if($("#phoneMenu").open) $("#phoneMenu").close(); if(["payday","checklist"].includes(g.dataset.go))st.cycle=currentCycle(); go(g.dataset.go); if(g.closest("#bottomnav") && g.dataset.go==="spend") $("#spAmt")?.focus(); } if (e.target.closest("[data-slip]")) openSlip(); const dg = e.target.closest("[data-debtgo]"); if (dg) { e.preventDefault(); openDebt(dg.dataset.debtgo); } const bg = e.target.closest("[data-billgo]"); if (bg) { e.preventDefault(); openBill(bg.dataset.billgo); } });
 function go(page) { st.page = page; try { history.replaceState(null, "", "#" + (page === "debt" ? "debt-" + st.debtId : page === "bill" ? "bill-" + st.billId : page)); } catch (_) {} renderAll(); window.scrollTo(0, 0); }
 function openDebt(id) { st.debtId = id; go("debt"); }
 function openBill(id) { st.billId = id; go("bill"); }
@@ -1645,8 +1870,9 @@ function renderAll() {
   if (!st.cycle) st.cycle = currentCycle();
   try { runAutoDebits(); } catch (e) { console.error(e); }
   try { runIncomeIn(); } catch (e) { console.error(e); }
-  ({ payday: viewPayday, spend: viewSpend, income: viewIncome, debts: viewDebts, plan: viewPlan, debt: viewDebt, rental: viewRental, bill: viewBill, expenses: viewExpenses, overview: viewOverview, setup: viewSetup }[st.page] || viewPayday)(v);
-  try { moneyTools(v); } catch (error) { console.error(error); }
+  v.dataset.ux=st.page;
+  ({ accounts:uxAccounts,checklist:viewPayday,payday: viewPayday, spend: viewSpend, income: viewIncome, debts: viewDebts, plan: viewPlan, debt: viewDebt, rental: viewRental, bill: viewBill, expenses: viewExpenses, overview: viewOverview, setup: viewSetup }[st.page] || viewPayday)(v);
+  try { moneyTools(v);uxDecorate(v); } catch (error) { console.error(error); }
 }
 
 /* ================= 📅 payday ================= */
@@ -1705,14 +1931,15 @@ function viewPayday(v) {
   const incEd = st.incEdit === ym;
   const perDay = s.left / s.daysLeft; const spendDay = isFuture ? perDay : s.afterBills / s.daysLeft;
   const paidPct = s.total ? Math.round(s.paid / s.total * 100) : 0;
+  const personal=s.rows.filter(r=>!r.card&&r.b.split?.payer!=="tenant"), personalDone=personal.filter(r=>r.paid).length;
   const status = t < pd.date ? `อีก ${diffDays(t, pd.date)} วันเงินเข้า` : isCur ? `ถึงเงินเดือนถัดไป ${diffDays(t, s.next)} วัน` : "รอบที่ผ่านมา";
   v.innerHTML = `
-  <div class="page-head"><div><h1>ภาพรวมรอบเงินเดือน</h1>
+  <div class="page-head"><div><h1>${st.page==="checklist"?"บิลของฉัน":"รอบเงินเดือน"}</h1>
     <div class="sub"><span>เงินเข้า <b>${dLabel(pd.date, "y")}</b>${pd.date !== pd.base ? ` (เลื่อนจาก ${dLabel(pd.base)}: ${esc(pd.why.join(" · "))})` : ""}</span><span>${status}</span></div></div>
     <div class="actions"><div class="cycle-nav">
-${cycleNavHtml(list, i, cur)}</div></div>
+${cycleNavHtml(list, i, cur)}</div></div></div>
   ${isFuture ? `<div class="note info" style="margin-bottom:12px">รอบนี้ยังไม่ถึง ยอดที่เห็นเป็นแผนล่วงหน้า แก้ยอดหรือติ๊กได้เมื่อจ่ายจริง</div>` : ""}
-    ${isCur && s.real ? walletHome(ym,s) : `  <div class="grid cols-4" style="margin-bottom:12px">
+    ${st.page==="checklist"?`<div class="uxHero">บิลส่วนตัวที่ยังต้องจ่าย<strong>${exactBaht(s.toPay)}</strong>จ่ายหรือกันแล้ว ${personalDone} จาก ${personal.length} รายการส่วนตัว<div class="meter"><i style="width:${Math.round(100*personalDone/Math.max(1,personal.length))}%"></i></div></div><div class="uxTools"><button class="btn" data-go="expenses">จัดการบิลและดูประวัติ</button><button class="btn" data-go="rental">ส่วนผู้เช่า</button></div>`:isCur && s.real ? walletHome(ym,s) : `  <div class="grid cols-4" style="margin-bottom:12px">
     ${isFuture ? futIncCard(s, pd.date) : `<div class="card stat"><div class="label">เงินเข้าแล้ว</div><div class="value">${baht(s.inNow)}</div><div class="foot">${incSummary(s.inc.filter((l) => num(l.amount) && l.inNow)) || "ยังไม่มี"}${!isFuture && s.pending.length ? `<div class="pend">รอเข้า ${s.pending.map((l) => esc(l.name.replace(/ \(ครบ.*\)$/, "").replace(" (คาด)", "")) + " " + money(num(l.amount)) + (l.when ? " · " + dLabel(l.when) : "")).join(" · ")}</div>` : ""}</div></div>`}
     <div class="card stat"><div class="label">จ่ายแล้ว ${s.rows.filter((r) => r.paid).length}/${s.rows.length} รายการ</div><div class="value">${baht(s.paid)}</div><div class="foot">ยังต้องจ่าย ${baht(s.toPay)}</div><div class="meter" aria-hidden="true"><i style="width:${paidPct}%"></i></div></div>
     ${isFuture ? `<div class="card stat"><div class="label">เหลือหลังจ่ายบิลทั้งหมด</div><div class="value ${s.left < 0 ? "bad" : s.left < 2000 ? "warn" : "good"}">${baht(s.left)}</div><div class="foot">แผนล่วงหน้า${s.receivable ? ` · รวมเงินที่ได้คืน` : ""}</div></div>`
@@ -1756,6 +1983,7 @@ ${cycleNavHtml(list, i, cur)}</div></div>
     const id = el.dataset.paid; const amtEl = $(`#amt-${id}`); const amount = fullFromBox(s.rows.find((x) => x.b.id === id), num(amtEl.value)) ?? 0;
     const b = billsDef().find((x) => x.id === id); const acct = el.checked ? billFromAcct(b) : null; let moved = null; const on = el.checked;
     const skip = st.skipShort === id; st.skipShort = null;
+    if(on&&!skip&&!confirm("ยืนยันบันทึก "+b.name+" · ยอดเต็ม "+exactBaht(amount)+(acct&&billCashOut(b,amount)?"\nจาก "+acct+" "+exactBaht(billCashOut(b,amount)):"")+"?")){el.checked=false;return}
     if (on && !skip && billShort(b, amount, acct) >= 0.01) { el.checked = false; payBillGuard(ym, b, amount, acct, () => { const ck = $(`#ck-${id}`); if (ck) { st.skipShort = id; ck.checked = true; ck.onchange(); } }); return; }
     editCycle(ym, (c) => { c.bills = c.bills || {}; const e = c.bills[id] || {}; e.paid = el.checked; e.amount = amount; if (el.checked) e.date = t > pd.date ? t : pd.date; billMove(c, b, e, el.checked, amount, acct); moved = e.moved ? e : null; c.bills[id] = e; });
     if (el.checked) toast(moved ? `บันทึกว่าจ่ายแล้ว ✓ หัก ${money(moved.moved, moved.moved % 1 ? 2 : 0)} จาก ${shortAcct(moved.acct)}${moved.to ? " เข้า " + shortAcct(moved.to) : ""}` : "บันทึกว่าจ่ายแล้ว ✓");
@@ -1925,7 +2153,7 @@ function spendCard(ym, s) {
   const byDay = {}; s.spend.forEach((x) => { (byDay[x.date] = byDay[x.date] || []).push(x); });
   const days = Object.keys(byDay).sort().reverse(); const catTot = {}; s.spend.forEach((x) => { catTot[x.cat] = r2((catTot[x.cat] || 0) + x.amount); });
   const viaName = Object.fromEntries(spendVias(ym).map(([k, n]) => [k, n.replace("💳 ", "")])); const nonCash = r2(s.spentAll - s.spentCash);
-  return `<div class="card"><div class="card-head"><h2>🍜 ใช้จ่ายรายวัน</h2><div class="right small muted">รอบนี้ ${money(s.spentAll)}</div></div>
+  return `<div class="card"><div class="card-head"><h2>จดรายจ่าย</h2><div class="right small muted">รอบนี้ ${money(s.spentAll)}</div></div>
     ${isCur ? `<div class="spend-form">${(() => { const tr = spTrip(); if (!tr) return ""; const on = st.spTripOn !== false; const sign = CUR_SIGN[tr.cur] || ""; const fx = on && tr.cur && tr.cur !== "THB" && st.spFx;
         return `<div class="cats" style="margin-bottom:6px"><button class="chip ${on ? "on" : ""}" id="spTrip">✈️ ${esc(tr.name)}</button>${on && tr.cur && tr.cur !== "THB" ? `<button class="chip ${fx ? "" : "on"}" data-spfx="0">฿ บาท</button><button class="chip ${fx ? "on" : ""}" data-spfx="1">${sign} ${tr.cur}${tr.rate ? ` (${tr.rate})` : ""}</button>` : ""}</div>`; })()}<input class="inp amt big" id="spAmt" type="number" step="0.01" inputmode="decimal" placeholder="${spFxOn() ? (CUR_SIGN[spTrip().cur] || "") + "0" : "฿0"}" aria-label="จำนวนเงิน">
       <div class="small muted" id="spFxHint" ${spFxOn() ? "" : "hidden"}></div>
@@ -1999,7 +2227,7 @@ function reconCard(ym, s) {
 function bindRecon(v, ym, s) {
   v.querySelectorAll("[data-led]").forEach((el) => { const tog = () => { st.ledOpen = st.ledOpen === el.dataset.led ? null : el.dataset.led; redraw(); }; el.onclick = tog; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tog(); } }; });
   if ($("#acMove", v)) $("#acMove", v).onclick = () => openTransferModal(ym);
-  v.querySelectorAll("[data-deltr]").forEach((el) => el.onclick = () => { const id = el.dataset.deltr; editCycle(ym, (c) => { const x = (c.transfers || []).find((t) => t.id === id); if (!x) return; acctMove(c, x.from, x.amount); acctMove(c, x.to, -x.amount); c.transfers = c.transfers.filter((t) => t.id !== id); }); toast("ลบรายการโอนแล้ว ยอดบัญชีคืนตามเดิม"); });
+  v.querySelectorAll("[data-deltr]").forEach((el) => el.onclick = () => { if(!confirm("ลบรายการโอนและคืนยอดในสมุด?"))return; const id = el.dataset.deltr; editCycle(ym, (c) => { const x = (c.transfers || []).find((t) => t.id === id); if (!x) return; acctMove(c, x.from, x.amount); acctMove(c, x.to, -x.amount); c.transfers = c.transfers.filter((t) => t.id !== id); }); toast("ลบรายการโอนแล้ว ยอดบัญชีคืนตามเดิม"); });
   const redraw = () => { const card = $("#reconCard", v); const tmp = document.createElement("div"); tmp.innerHTML = reconCard(ym, s); card.replaceWith(tmp.firstElementChild); bindRecon(v, ym, s); };
   if ($("#acEdit", v)) $("#acEdit", v).onclick = () => { st.reconEdit = ym; st.reconDraft = clone(cyc(ym).accounts || []); if (!st.reconDraft.length) st.reconDraft.push({ name: "บัญชี 1", amount: 0 }); redraw(); };
   if (st.reconEdit === ym && $("#acSave", v)) {
@@ -2306,7 +2534,7 @@ function viewSpend(v) {
   if (st.spTripOn === undefined || st.spTripDay !== t) { st.spTripOn = !!tripOnDate(t); st.spTripDay = t; if (st.spFx === undefined) st.spFx = true; }
   const days = []; for (let d = s.pd; d < s.next && d <= t; d = addDays(d, 1)) days.push(d);
   v.innerHTML = `
-  <div class="page-head"><div><h1>🍜 ใช้จ่ายรายวัน</h1><div class="sub"><span>รอบ ${ymLabel(ym)} · ถึงเงินเดือนถัดไป ${s.daysLeft} วัน (${dLabel(s.next)})</span></div></div><div class="actions"><button class="btn" id="tpNew">✈️ ทริปใหม่</button></div></div>
+  <div class="page-head"><div><h1>รายจ่าย</h1><div class="sub"><span>รอบ ${ymLabel(ym)} · ถึงเงินเดือนถัดไป ${s.daysLeft} วัน (${dLabel(s.next)})</span></div></div><div class="actions"><button class="btn" id="tpNew">✈️ ทริปใหม่</button></div></div>
   <div class="grid cols-4" style="margin-bottom:12px">
     ${(() => { const tr = tripOnDate(t); if (!tr) return `<div class="card stat hero"><div class="label">งบวันนี้ · x9918</div><div class="value">${s.real&&!(everydayAccounts(ym).wallet?.amount>=0)?"รอตรวจยอด":exactBaht(s.leftToday)}</div><button class="linklike" data-lf="accounts">ดูบัญชี ›</button></div>`;
       const S = tripStats(tr); return `<div class="card stat hero"><div class="label">✈️ ${esc(tr.name)} · วันนี้ใช้ไป</div><div class="value">${baht(S.todaySpent)}</div><div class="foot">${S.perDay != null ? `ใช้ได้วันละ ${baht(S.perDay)} · ` : ""}ทั้งทริป ${baht(S.all)}${tr.budget != null ? ` / ${money(tr.budget)}` : ""}</div></div>`; })()}
@@ -2759,7 +2987,7 @@ function viewIncome(v) {
   <div class="page-head"><div><h1>💼 รายได้</h1><div class="sub"><span>ข้อมูลจากสลิปเงินเดือนถึง ${ymLabel(sm.slice(-1)[0]?.ym || currentCycle())} และรอบที่บันทึกในแอปนี้</span></div></div>
     <div class="actions">${rentalItem() ? `<button class="btn" data-go="rental">🏠 บ้านให้เช่า</button>` : ""}<button class="btn primary" data-slip="1">📄 อัปโหลดสลิปเงินเดือน</button></div></div>
   <div class="grid cols-4" style="margin-bottom:12px">
-    <div class="card stat"><div class="label">เข้าบัญชีปกติ/เดือน</div><div class="value">${baht(last ? r2(last.net - (last.bonus || 0) - (last.other || 0)) : 0)}</div><div class="foot">${last && last.salary ? `${ymLabel(last.ym)}: เงินเดือน ${money(last.salary)} · ค่ารถ+สวัสดิการ ${money(last.allow)} · หัก ${money(last.ded)}` : ""}</div></div>
+    <div class="card stat hero"><div class="label">เข้าบัญชีปกติ/เดือน</div><div class="value">${baht(last ? r2(last.net - (last.bonus || 0) - (last.other || 0)) : 0)}</div><div class="foot">${last && last.salary ? `${ymLabel(last.ym)}: เงินเดือน ${money(last.salary)} · ค่ารถ+สวัสดิการ ${money(last.allow)} · หัก ${money(last.ded)}` : ""}</div></div>
     <div class="card stat"><div class="label">รายได้ปี ${+cy + 543} (เข้าบัญชี)</div><div class="value">${baht(yrIncome)}</div><div class="foot">${yr.length} เดือน · รวมโบนัส ${money(yrBonus)}${yrRent ? ` · ค่าเช่าบ้าน ${money(yrRent)}` : ""}</div></div>
     <div class="card stat"><div class="label">เงินก้อนถัดไป</div><div class="value good">${nextMoney ? "+" + baht(nextMoney.amount) : "–"}</div><div class="foot">${nextMoney ? esc(nextMoney.what) + " · " + ymLabel(nextMoney.ym) : "ยังไม่มีรายการคาดการณ์"}</div></div>
     <div class="card stat"><div class="label">เหลือหลังจ่ายบิล (เฉลี่ยปีนี้)</div><div class="value ${avgLeft != null && avgLeft < 2000 ? "warn" : ""}">${baht(avgLeft)}</div><div class="foot">ต่อเดือน รวมโบนัสและเงินจากครอบครัว</div></div>
@@ -2864,10 +3092,10 @@ function viewDebts(v) {
   const owed = st.docs.owed?.people || [];
   v.innerHTML = `
   <div class="page-head"><div><h1>🏦 หนี้สิน</h1><div class="sub"><span>ยอดตั้งต้น ณ สิ้นเดือน ก.ย. 69 แล้วคิดต่อจากที่ติ๊กจ่ายในหน้าวันเงินเดือนเข้า</span></div></div>
-    <div class="actions"><button class="btn primary" data-go="plan">🎯 แผนปลดหนี้</button><button class="btn" id="goBuy">🛒 เช็กก่อนผ่อน</button><div class="seg"><button id="tMine" class="${st.debtTab === "mine" ? "on" : ""}">ฉันเป็นหนี้</button><button id="tOwed" class="${st.debtTab === "owed" ? "on" : ""}">คนอื่นติดเงินฉัน</button></div></div></div>
+    <div class="actions"><button class="btn primary" data-go="plan">แผนชำระหนี้</button><button class="btn" id="goBuy">🛒 เช็กก่อนผ่อน</button><div class="seg"><button id="tMine" class="${st.debtTab === "mine" ? "on" : ""}">ฉันเป็นหนี้</button><button id="tOwed" class="${st.debtTab === "owed" ? "on" : ""}">คนอื่นติดเงินฉัน</button></div></div></div>
   ${st.debtTab === "owed" ? owedHtml(owed) : `
   <div class="grid cols-4" style="margin-bottom:12px">
-    <div class="card stat"><div class="label">หนี้รวม (ไม่รวมบ้าน)</div><div class="value">${baht(totalNonHouse)}</div><div class="foot">${nonHouse.length} รายการที่มียอดคงเหลือ</div></div>
+    <div class="card stat hero"><div class="label">หนี้รวม (ไม่รวมบ้าน)</div><div class="value">${baht(totalNonHouse)}</div><div class="foot">${nonHouse.length} รายการที่มียอดคงเหลือ</div></div>
     <div class="card stat"><div class="label">บ้าน (ธอส.) เงินต้นคงเหลือ</div><div class="value">${house ? baht(house.bal) : "–"}</div><div class="foot">${house ? `ตัดต้นจริงรอบนี้ ≈ ${money(house.e.next.pr)} จาก ${money(house.d.payment)}` : ""}</div></div>
     <div class="card stat"><div class="label">จ่ายหนี้ต่อเดือน</div><div class="value">${baht(monthlyDebt)}</div><div class="foot">เป็นดอกเบี้ย + ค่าธรรมเนียม ≈ ${baht(monthlyInt)}</div></div>
     <div class="card stat"><div class="label">ยอดค้างที่แยกไว้</div><div class="value warn">${baht(held)}</div><div class="foot">ดอกค้าง ธอส. + ดอกค้างและค่าฤชา SAM ไม่ปนกับเงินต้น</div></div>
@@ -3399,7 +3627,7 @@ function viewExpenses(v) {
   <div class="page-head"><div><h1>🧾 รายจ่ายประจำ</h1><div class="sub"><span>ทุกบิลและหนี้ที่จ่ายเป็นประจำ กดชื่อเพื่อเปิดโปรไฟล์ · ประวัติย้อนถึงปี 2567 จากชีตเดิม</span></div></div>
     <div class="actions"><button class="btn ${showEnded ? "on" : ""}" id="tEnded">${showEnded ? "ซ่อนที่เลิกแล้ว" : `แสดงที่เลิกแล้ว (${ended.length})`}</button><button class="btn" data-go="setup">+ เพิ่มบิล</button></div></div>
   <div class="grid cols-4" style="margin-bottom:12px">
-    <div class="card stat"><div class="label">รายจ่ายประจำรอบนี้ (ส่วนฉัน)</div><div class="value">${baht(monthly)}</div><div class="foot">${active.length} รายการที่ใช้อยู่ · รอบ ${ymLabel(cur)}</div></div>
+    <div class="card stat hero"><div class="label">รายจ่ายประจำรอบนี้ (ส่วนฉัน)</div><div class="value">${baht(monthly)}</div><div class="foot">${active.length} รายการที่ใช้อยู่ · รอบ ${ymLabel(cur)}</div></div>
     <div class="card stat"><div class="label">12 เดือนที่ผ่านมา (ส่วนฉัน)</div><div class="value">${baht(sum(rows, (r) => r.yr))}</div><div class="foot">เฉลี่ย ${money(sum(rows, (r) => r.yr) / 12)} ต่อเดือน</div></div>
     <div class="card stat"><div class="label">รอรับคืนจากการหาร</div><div class="value ${rc.length ? "warn" : ""}">${baht(sum(rc, (x) => x.amount))}</div><div class="foot">${rc.length} รายการ</div></div>
     <div class="card stat"><div class="label">เลิกจ่ายแล้ว</div><div class="value">${ended.length}</div><div class="foot">${ended.map((r) => esc(r.b.name)).join(" · ") || "–"}</div></div>
@@ -4543,7 +4771,7 @@ function viewSetup(v) {
 /* ---------------- theme ---------------- */
 (function () {
   let saved = null; try { saved = localStorage.getItem("theme"); } catch (_) {}
-  if (saved) document.documentElement.setAttribute("data-theme", saved);
+  document.documentElement.setAttribute("data-theme", saved || (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
   $("#themeBtn").onclick = () => {
     const isDark = document.documentElement.getAttribute("data-theme") === "dark" || (!document.documentElement.getAttribute("data-theme") && matchMedia("(prefers-color-scheme: dark)").matches);
     const next = isDark ? "light" : "dark"; document.documentElement.setAttribute("data-theme", next); try { localStorage.setItem("theme", next); } catch (_) {}
