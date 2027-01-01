@@ -626,7 +626,69 @@ details.ptrip > summary::before { content: "▸"; color: var(--muted); width: 10
 <nav class="bottombar" aria-label="เมนูหลัก" id="bottomnav"></nav>
 <dialog id="phoneMenu" aria-label="เมนูเพิ่มเติม"><form method="dialog"><button class="btn sm" style="float:right">ปิด</button></form><h2>เพิ่มเติม</h2><div class="stack"><button class="btn" data-go="income">รายได้และเงินทดรอง</button><button class="btn" data-go="overview">ภาพรวมและแนวโน้ม</button><button class="btn" data-go="plan">แผนโปะหนี้</button><button class="btn" data-go="setup">ตั้งค่าและข้อมูลสำรอง</button><button class="btn" id="phoneTheme">สลับโหมดสี</button></div></dialog>
 <style>.screenCover[open]{position:fixed;inset:0;display:grid;place-items:center;background:var(--surface);color:var(--text);margin:0;border:0;text-align:center;max-width:none;max-height:none;width:100%;height:100%;box-sizing:border-box}.screenCover::backdrop{background:var(--surface)}.phoneBar [data-cover]{white-space:nowrap;min-height:44px}.phoneBar{display:none}#phoneMenu{border:1px solid var(--border);border-radius:20px;padding:20px;background:var(--surface);color:inherit;width:min(92vw,420px)}#phoneMenu::backdrop{background:#071f2a77}#phoneMenu button{min-height:44px}
-@media(max-width:860px){.app{flex-direction:column}.phoneBar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;font-size:14px}.phoneBar strong{white-space:nowrap}#phoneSync{font-size:12px;text-align:right;color:var(--text-2)}.bottombar button{min-height:50px;font-size:12px;min-width:0}.bottombar button[data-go="spend"] .ic{background:var(--accent);color:white;border-radius:20px;padding:1px 12px;font-size:20px}.strategy .stat{min-width:0;overflow-wrap:anywhere}.card input.inp{max-width:100%}.main .card .stat .value{font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere}}</style>
+@media(max-width:860px){.app{flex-direction:column}.phoneBar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;font-size:14px}.phoneBar strong{white-space:nowrap}#phoneSync{font-size:12px;text-align:right;color:var(--text-2)}.bottombar button{min-height:50px;font-size:12px;min-width:0}.bottombar button[data-go="spend"] .ic{background:var(--accent);color:white;border-radius:20px;padding:1px 12px;font-size:20px}.strategy .stat{min-width:0;overflow-wrap:anywhere}.card input.inp{max-width:100%}.main .card .stat .value{font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere}}
+/* Legacy mobile layout */
+#view{font-variant-numeric:tabular-nums}
+#view .card{border-radius:18px;box-shadow:0 3px 14px #10293c08}
+#view .card-head{flex-wrap:wrap;gap:8px}
+#view .row .what,#view .bill .nm{min-width:0;overflow-wrap:anywhere}
+#view .num{font-variant-numeric:tabular-nums}
+#view :is(button,summary,[data-led]):focus-visible,.bottombar button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#view :is(#reconCard,#lfBills,#lfIncome,#spAmt){scroll-margin-top:74px}
+.lf-home,.lf-side,.lf-actions{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.lf-home{margin-bottom:10px}
+.lf-home>*{min-width:0}
+.lf-wallet,.lf-stat{border-radius:20px;padding:20px;overflow-wrap:anywhere}
+.lf-wallet{background:radial-gradient(ellipse at 100% 0%,#218a82,transparent 66%),linear-gradient(135deg,#0a4146,#102e42);color:#fff;line-height:1.55}
+.lf-home button{font:inherit;color:inherit;cursor:pointer;min-height:44px}
+.lf-wallet button{background:#ffffff16;border:0;border-radius:12px;padding:6px 12px}
+.lf-wallet .lf-warning{background:#fff1d5;color:#703b04;text-align:left;width:100%;font-size:14px}
+.lf-line{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.lf-amount{font-size:clamp(28px,6vw,38px);font-weight:700;letter-spacing:-.025em;margin:6px 0 14px}
+.lf-budget{border-top:1px solid #ffffff40;padding-top:14px;margin-top:14px}
+.lf-budget strong{color:#adf6d9;font-size:21px}
+.lf-wallet small,.lf-wallet details{font-size:13px;color:#d6efee}
+.lf-home summary,.lf-meta summary,#lfBills summary{cursor:pointer;padding:10px 0}
+.lf-stat,.lf-actions button{background:var(--surface);border:1px solid var(--border);text-align:left}
+.lf-stat{display:flex;flex-direction:column;gap:8px;justify-content:center}
+.lf-stat strong{font-size:clamp(17px,4.6vw,25px);line-height:1.3}
+.lf-stat span,.lf-stat small,.lf-meta{color:var(--text-2);font-size:14px}
+.lf-actions{grid-column:1/-1;align-content:end}
+.lf-actions button{border-radius:14px;text-align:center;font-weight:600}
+.lf-actions button:first-child{background:#09685f;border-color:#09685f;color:white}
+.lf-meta{margin:0 0 16px;padding:0 6px}
+.lf-meta small{font-size:13px}
+.lf-detail .lf-line{border-bottom:1px solid var(--border);padding:8px 0}
+#view .muted{color:var(--text-2)}
+#view .lf-danger{color:var(--danger);font-weight:700}
+@media(max-width:860px){
+ .lf-home{grid-template-columns:minmax(0,1fr)}
+ .lf-side,.lf-actions{gap:9px}
+ .lf-stat{padding:14px 12px;border-radius:16px}
+ .lf-stat small{font-size:12px}
+ #view .inp, #view select,dialog input,dialog select{font-size:16px;max-width:100%}
+ #view .btn,#view [data-led],#view .cycle-nav button,#view .cycle-nav select{min-height:44px}
+ #view .page-head{gap:10px;flex-wrap:wrap}
+ #view .page-head h1{font-size:22px}
+ #view .card{padding:14px}
+ #view .stack,#view .grid{min-width:0}
+ #view .row{gap:8px}
+ #view .m-top.lf-spent{order:0}
+ .bottombar button{touch-action:manipulation}
+ #view{padding-bottom:calc(82px + env(safe-area-inset-bottom))}
+}
+@media(max-width:350px){.lf-stat{padding:10px}.lf-stat span{font-size:13px}.lf-wallet{padding:14px}.lf-home .lf-stat strong{font-size:16px}}
+#view .lf-stat:active,.lf-actions button:active{transform:translateY(1px)}
+#view .lf-meta summary{font-weight:600}
+#view .lf-stat span{font-weight:600}
+#view .lf-wallet summary{min-height:44px}
+#view .lf-wallet small{display:block}
+#view .lf-line b{overflow-wrap:anywhere}
+#view .lf-actions button{padding:9px 6px}
+#view .lf-actions button:nth-child(2){background:var(--accent-soft);color:var(--text)}
+#view .lf-home .lf-wallet button:focus-visible{outline-color:white}
+@media(max-width:860px){#view .spend-form #spVia{width:100%;flex:1 1 100%}#view .spend-form #spSave{width:100%}#view .lf-stat{gap:5px}#view .lf-home button{font-size:14px}}
+</style>
 <div id="modal"></div>
 <input type="file" id="attFile" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" hidden aria-label="เลือกไฟล์แนบ">
 <input type="file" id="billFile" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" multiple hidden aria-label="เลือกไฟล์บิล">
@@ -1113,11 +1175,77 @@ function incSummary(ls) {
   const m = new Map(); ls.forEach((l) => { const k = l.name.replace(" (เข้าบัญชี)", "").replace(/ \(ครบ.*\)$/, ""); const o = m.get(k) || { n: 0, a: 0 }; o.n++; o.a += num(l.amount); m.set(k, o); });
   return [...m].map(([k, o]) => esc(k) + (o.n > 1 ? ` ${o.n} ครั้ง` : "") + " " + money(o.a)).join(" · ");
 }
+// Legacy · daily wallet and household bills (display only)
+function receivedBonus(f){
+ const c=st.cycles[f.ym];
+ return f.id==="bonus_h2_2026" && f.ym==="2026-12" && c?.income?.[f.id]==null &&
+ (c?.extra||[]).some(x=>x.amount>0 && x.date?.startsWith(f.ym) && /^โบนัสสิ้นปี/.test(x.name||""));
+}
+function everydayAccounts(ym){
+ const list=(cyc(ym).accounts||[]).filter(a=>!a.reserve);
+ const matches=list.filter(a=>/\bx9918\b/i.test(a.name));
+ return {wallet:matches.length===1?matches[0]:null,pool:r2(sum(list.filter(a=>!/^dime\b/i.test(a.name)),a=>num(a.amount)||0))};
+}
+function dayPlan(ym,s){
+ const {wallet,pool}=everydayAccounts(ym);
+ const cash=r2(pool-s.toPay-s.tripHold);
+ const cap=wallet?Math.min(wallet.amount,cash):0;
+ const spent=r2(sum(s.spend.filter(x=>wallet && x.acct===wallet.name && x.date===todayStr() && !x.trip && !x.adj && (x.via||"cash")==="cash"),x=>x.amount));
+ const days=Math.max(1,s.daysLeft-s.tripDaysAhead);
+ const daily=Math.max(0,Math.floor((cap+spent)*100/days+1e-7)/100);
+ return {wallet,cash,spent,daily,left:Math.max(0,r2(daily-spent)),days};
+}
+const exactBaht=n=>"฿"+money(n,2);
+function balanceDetails(ym,s){
+ const c=cyc(ym), rows=[];
+ const line=(name,n)=>{if(n)rows.push([name,r2(n)])};
+ for(const x of c.moves||[])if(x.kind!=="salary")line(x.what||"ปรับยอด",x.amount);
+ for(const [id,e] of Object.entries(c.bills||{}))if(e.billPaid&&e.to)line("ส่วนต่าง "+(billsDef().find(b=>b.id===id)?.name||"บิลร่วม"),(e.moved||0)+(e.mateAmt||0)-(e.paidFull||0));
+ line("ส่วนที่ต้องตรวจเพิ่ม",r2(s.real.diff-sum(rows,x=>x[1])));
+ return `<details class="lf-detail"><summary>ส่วนต่างบัญชีกับรายการ ${s.real.diff>0?"+":""}${money(s.real.diff,2)} บาท</summary>
+ <div>รวมทุกบัญชีหลังหักเงินกันบิล ${exactBaht(s.availNow)} เทียบกับยอดตามรายการ ${exactBaht(s.cash)}</div>
+ ${rows.map(([name,n])=>`<div class="lf-line"><span>${esc(name)}</span><b>${n>0?"+":""}${money(n,2)}</b></div>`).join("")}
+ <p>ส่วนต่างนี้รวมการย้ายเงินและการปรับยอด ตรวจประวัติก่อนบันทึกรายการเพิ่ม</p></details>`;
+}
+function walletHome(ym,s){
+ const {wallet,cash,spent,daily,left,days}=s.real.dayPlan;
+ const bad=!wallet||wallet.amount<0, trip=tripOnDate(todayStr());
+ const carry=sum(s.inc.filter(x=>["carry","carry_auto"].includes(x.id)),x=>x.amount);
+ const tenant=s.rows.filter(r=>!r.paid&&!r.card&&r.b.split?.payer==="tenant");
+ const card=s.rows.filter(r=>r.card);
+ return `<section class="lf-home" aria-label="สรุปรอบปัจจุบัน">
+ <div class="lf-wallet">
+ <div class="lf-line"><b>บัญชีกินใช้ · x9918</b><button data-lf="accounts">ดูบัญชี ›</button></div>
+ <div class="lf-amount">${wallet?exactBaht(wallet.amount):"ไม่พบบัญชี"}</div>
+ ${bad?`<button class="lf-warning" data-lf="accounts">${wallet?"ยอดในสมุดติดลบ ตรวจเงินเข้าและรายการโอน ›":"ตรวจชื่อบัญชีเพื่อคำนวณงบ ›"}</button>`:""}
+ <div class="lf-line lf-budget"><span>${trip?"ช่วงเดินทาง": "วันนี้ใช้ได้อีก"}</span><strong>${bad?"รอตรวจยอด":trip?"ดูงบทริป":exactBaht(left)}</strong></div>
+ <small>${bad?"พักการคำนวณงบจนกว่าจะตรวจยอด":trip?esc(trip.name):"ใช้วันนี้ "+exactBaht(spent)+" · งบ "+exactBaht(daily)+" ต่อวัน"}</small>
+ <details><summary>วิธีคิดงบรายวัน</summary>ใช้ยอดที่ต่ำกว่าระหว่าง x9918 กับยอดบัญชีทั่วไปหลังหักบิลและงบทริป (${exactBaht(cash)}) ไม่รวม Dime บัญชีกันไว้ หรือรายได้ที่ยังไม่เข้า บวกคืนยอดที่ใช้วันนี้จาก x9918 ก่อนหาร ${days} วันนอกทริป แล้วหักยอดที่ใช้วันนี้</details>
+ </div>
+ <div class="lf-side">
+ <button class="lf-stat" data-lf="bills"><span>บิลที่ต้องจ่ายเอง ›</span><strong>${exactBaht(s.toPay)}</strong><small>จ่ายหรือกันแล้ว ${s.rows.filter(r=>r.paid&&!r.card).length} รายการ · ตัดบัตร ${card.length}</small></button>
+ <button class="lf-stat" data-lf="income"><span>เงินเข้ารอบนี้ ›</span><strong>${exactBaht(r2(s.inNow-carry))}</strong><small>ยอดยกมา ${exactBaht(carry)} · รอเข้า ${exactBaht(s.pendingSum)}</small></button>
+ <div class="lf-actions"><button data-lf="record">＋ จดรายจ่าย</button><button data-lf="add">＋ เงินเข้า</button><button data-lf="transfer">บันทึกโอน</button><button data-go="debts">ดูหนี้สิน</button></div>
+ </div></section>
+ <div class="lf-meta">${balanceDetails(ym,s)}${tenant.length?`<small>ผู้เช่ารับผิดชอบ ${exactBaht(sum(tenant,r=>r.cash))} · แยกจากบิลของฉัน</small>`:""}</div>`;
+}
+document.addEventListener("click",e=>{
+ const k=e.target.closest("[data-lf]")?.dataset.lf;if(!k)return;
+ if(k==="add")return openIncomeModal(currentCycle());
+ if(k==="transfer")return openTransferModal(currentCycle());
+ if(k==="accounts"||k==="record"){
+  if(k==="accounts"&&st.page!=="spend")st.ledOpen=everydayAccounts(currentCycle()).wallet?.name||null;
+  if(st.page!=="spend")go("spend");
+ }
+ const el=document.getElementById(({accounts:"reconCard",record:"spAmt",income:"lfIncome",bills:"lfBills"})[k]);
+ if(el){el.setAttribute("tabindex",k==="record"?"0":"-1");el.focus({preventScroll:true});el.scrollIntoView({block:"start"});}
+});
+
 function incomeLines(ym) {
   const c = cyc(ym); const lines = [];
   const net = salaryNetFor(ym);
   lines.push({ id: "salary", name: "เงินเดือน (เข้าบัญชี)", amount: c.income?.salary ?? net.amount, est: c.income?.salary == null, hint: net.est ? "ประมาณหลังขึ้นเงินเดือน" : null });
-  forecastList().filter((f) => f.ym === ym).forEach((f) => lines.push({ id: f.id, name: f.name, amount: c.income?.[f.id] ?? f.amount, est: c.income?.[f.id] == null, hint: f.note }));
+  forecastList().filter((f) => f.ym === ym && !receivedBonus(f)).forEach((f) => lines.push({ id: f.id, name: f.name, amount: c.income?.[f.id] ?? f.amount, est: c.income?.[f.id] == null, hint: f.note }));
   (cfg().family || []).forEach((f) => lines.push({ id: f.id, name: f.name, amount: c.income?.[f.id] ?? 0, est: false, family: true }));
   const op = (st.cycles[ym] || {}).accountsOpen; if (op && Array.isArray(op.items) && !(c.extra || []).some((x) => x.id === "carry")) { const amt = r2(sum(op.items, (a) => num(a.amount) || 0)); if (amt) lines.push({ id: "carry_auto", name: "เงินยกมาจากรอบก่อน", amount: c.income?.carry_auto ?? amt, hint: "ยอดรวมทุกบัญชีตอนเริ่มรอบ" }); }
   (c.extra || []).forEach((x) => lines.push({ id: x.id, name: x.name, amount: x.amount, extra: true, date: x.date, hint: [x.date ? "เข้า " + dLabel(x.date) : "", x.acct || "", x.note || ""].filter(Boolean).join(" · ") || null }));
@@ -1171,9 +1299,10 @@ function cycleSummary(ym) {
     const rm = realMoney(ym, rows); const ra = r2(rm.usable - toPay);
     const tb = r2(sum(sp.filter((x) => (x.via || "cash") === "cash" && x.date === t && !x.adj && !x.trip && x.acct), (x) => x.amount));
     real = { ...rm, afterBills: ra, diff: r2(rm.usable - cash), ledgerBudget: budgetToday };
-    avail = ra; availNow = rm.usable; todayBack = tb; budgetToday = r2((ra + tb - tripHold) / normalDays);
+    const plan=dayPlan(ym,{spend:sp,daysLeft,tripDaysAhead,tripHold,toPay});
+    avail = ra; availNow = rm.usable; todayBack = tb; budgetToday = plan.daily; real.dayPlan=plan;
   }
-  return { real, avail, availNow, todayBack, rows, inc, income, total, paid, myPaid, receivable, received, left: r2(income - total - spentCash), toPay, daysLeft, next, pd, cash, inNow: r2(inNow), pending, pendingSum: r2(sum(pending, (l) => num(l.amount))), afterBills, loans, borrowed, ahead, aheadSum, early, tripHold: r2(tripHold), tripDaysAhead, spend: sp, spentCash, spentAll, todayCash, budgetToday, leftToday: r2(budgetToday - todayCash) };
+  return { real, avail, availNow, todayBack, rows, inc, income, total, paid, myPaid, receivable, received, left: r2(income - total - spentCash), toPay, daysLeft, next, pd, cash, inNow: r2(inNow), pending, pendingSum: r2(sum(pending, (l) => num(l.amount))), afterBills, loans, borrowed, ahead, aheadSum, early, tripHold: r2(tripHold), tripDaysAhead, spend: sp, spentCash, spentAll, todayCash, budgetToday, leftToday: real ? real.dayPlan.left : r2(budgetToday - todayCash) };
 }
 
 /* ---------------- history (income page / overview) ---------------- */
@@ -1468,13 +1597,13 @@ function moneyTools(v) {
     panel.querySelectorAll("[data-remove-work]").forEach(b=>b.onclick=()=>{if(confirm("ลบรายการทดรองนี้?")) {editDoc("config",d=>{d.workLedger=d.workLedger.filter(x=>x.id!==b.dataset.removeWork)});requestRender()}});
   } else if (st.page==="payday" && st.cycle===currentCycle()) {
     const ym=st.cycle, s=cycleSummary(ym), today=todayStr(), cents=x=>Math.round(x*100);
-    const start=cents(s.avail)-cents(s.tripHold);
+    const start=cents(s.real?everydayAccounts(ym).pool-s.toPay:s.avail)-cents(s.tripHold);
     const daily=Math.max(0,Math.floor(start/s.daysLeft));
     const pending=s.rows.filter(r=>!r.paid && r.cash>0 && r.b.split?.payer!=="tenant").sort((a,b)=>b.cash-a.cash);
     const debt=pending.filter(r=>r.b.debtId);
     const fmt=n=>money(n/100,2)+" บาท";
     panel.innerHTML=`<div class="card-head"><h2>ถึงวันเงินเดือนเข้า · อีก ${s.daysLeft} วัน</h2><button class="btn sm" data-go="spend">บันทึกรายจ่าย</button></div>
-    <div class="grid cols-2"><div class="stat"><div class="label">${s.real?"หลังกันบิลและงบทริป":"ประมาณการจากรายการ"} · รอบนี้</div><div class="value ${start<0?"bad":"good"}">${fmt(start)}</div><div class="foot">เฉลี่ยทุกวัน ${fmt(daily)} · ไม่รวมรายรับที่ยังไม่เข้า</div></div>
+    <div class="grid cols-2"><div class="stat"><div class="label">${s.real?"บัญชีทั่วไปหลังกันบิลและทริป (ไม่รวม Dime และบัญชีกันไว้)":"ประมาณการจากรายการ"} · รอบนี้</div><div class="value ${start<0?"bad":"good"}">${fmt(start)}</div><div class="foot">สมมติฐานสำหรับจำลองต่อวัน ${fmt(daily)} · ไม่รวมรายรับที่ยังไม่เข้า</div></div>
     <div><b>บิลรอจ่าย ${fmt(cents(s.toPay))}</b><div class="small">รวมยอดหนี้ที่ผูกกับบิล ${fmt(cents(sum(debt,r=>r.cash)))} · กันงบทริป ${fmt(cents(s.tripHold))}</div>
     ${pending.slice(0,3).map(r=>`<div class="row"><span class="what">${esc(r.b.name)}</span><b>${fmt(cents(r.cash))}</b></div>`).join("")}</div></div>
     <details style="margin-top:12px"><summary style="cursor:pointer"><b>ลองซื้อของและดูเงินล่วงหน้า 30–90 วัน</b></summary>
@@ -1504,7 +1633,7 @@ function moneyTools(v) {
     }
     details.ontoggle=()=>{if(details.open)update()}; details.oninput=update;
   } else return;
-  (v.querySelector(".page-head") || v.firstElementChild)?.after(panel);
+  if(st.page==="payday")v.appendChild(panel);else   (v.querySelector(".page-head") || v.firstElementChild)?.after(panel);
 }
 
 function renderAll() {
@@ -1578,12 +1707,12 @@ function viewPayday(v) {
   const paidPct = s.total ? Math.round(s.paid / s.total * 100) : 0;
   const status = t < pd.date ? `อีก ${diffDays(t, pd.date)} วันเงินเข้า` : isCur ? `ถึงเงินเดือนถัดไป ${diffDays(t, s.next)} วัน` : "รอบที่ผ่านมา";
   v.innerHTML = `
-  <div class="page-head"><div><h1>📅 วันเงินเดือนเข้า</h1>
+  <div class="page-head"><div><h1>ภาพรวมรอบเงินเดือน</h1>
     <div class="sub"><span>เงินเข้า <b>${dLabel(pd.date, "y")}</b>${pd.date !== pd.base ? ` (เลื่อนจาก ${dLabel(pd.base)}: ${esc(pd.why.join(" · "))})` : ""}</span><span>${status}</span></div></div>
     <div class="actions"><div class="cycle-nav">
 ${cycleNavHtml(list, i, cur)}</div></div>
   ${isFuture ? `<div class="note info" style="margin-bottom:12px">รอบนี้ยังไม่ถึง ยอดที่เห็นเป็นแผนล่วงหน้า แก้ยอดหรือติ๊กได้เมื่อจ่ายจริง</div>` : ""}
-  <div class="grid cols-4" style="margin-bottom:12px">
+    ${isCur && s.real ? walletHome(ym,s) : `  <div class="grid cols-4" style="margin-bottom:12px">
     ${isFuture ? futIncCard(s, pd.date) : `<div class="card stat"><div class="label">เงินเข้าแล้ว</div><div class="value">${baht(s.inNow)}</div><div class="foot">${incSummary(s.inc.filter((l) => num(l.amount) && l.inNow)) || "ยังไม่มี"}${!isFuture && s.pending.length ? `<div class="pend">รอเข้า ${s.pending.map((l) => esc(l.name.replace(/ \(ครบ.*\)$/, "").replace(" (คาด)", "")) + " " + money(num(l.amount)) + (l.when ? " · " + dLabel(l.when) : "")).join(" · ")}</div>` : ""}</div></div>`}
     <div class="card stat"><div class="label">จ่ายแล้ว ${s.rows.filter((r) => r.paid).length}/${s.rows.length} รายการ</div><div class="value">${baht(s.paid)}</div><div class="foot">ยังต้องจ่าย ${baht(s.toPay)}</div><div class="meter" aria-hidden="true"><i style="width:${paidPct}%"></i></div></div>
     ${isFuture ? `<div class="card stat"><div class="label">เหลือหลังจ่ายบิลทั้งหมด</div><div class="value ${s.left < 0 ? "bad" : s.left < 2000 ? "warn" : "good"}">${baht(s.left)}</div><div class="foot">แผนล่วงหน้า${s.receivable ? ` · รวมเงินที่ได้คืน` : ""}</div></div>`
@@ -1591,24 +1720,24 @@ ${cycleNavHtml(list, i, cur)}</div></div>
     : `<div class="card stat hero"><div class="label">เงินเหลือตอนนี้</div><div class="value ${s.cash < 0 ? "bad" : "good"}">${baht(s.cash)}</div><div class="foot">เงินเข้าแล้ว − จ่ายแล้ว${s.received ? " + ได้คืนแล้ว" : ""} · จ่ายที่เหลือครบจะเหลือ <b class="${s.afterBills < 0 ? "bad" : ""}">${baht(s.afterBills)}</b></div></div>`}
     ${isCur ? `<div class="card stat"><div class="label">วันนี้ใช้ได้อีก</div><div class="value ${s.leftToday < 0 ? "bad" : s.leftToday < 100 ? "warn" : "good"}">${baht(s.leftToday)}</div><div class="foot">งบวันละ ${baht(s.budgetToday)} · วันนี้ใช้ไป ${baht(s.todayCash)} · ${s.daysLeft} วันถึง ${dLabel(s.next, true)}${s.pendingSum || s.receivable ? `<div class="pend">ถ้ารวม${[s.pendingSum ? "เงินที่รอเข้า" : "", s.receivable ? "เงินที่รอรับคืน" : ""].filter(Boolean).join("และ")} ≈ ${baht((s.avail + s.todayBack + s.pendingSum + s.receivable) / s.daysLeft)}/วัน</div>` : ""}</div></div>`
     : `<div class="card stat"><div class="label">ใช้ได้ต่อวัน</div><div class="value ${spendDay < 0 ? "bad" : spendDay < 100 ? "warn" : ""}">${baht(spendDay)}</div><div class="foot">${s.daysLeft} วัน ถึง ${dLabel(s.next, true)} · ${isFuture ? "ตามแผน" : "รอบที่ผ่านมา"}${s.spentAll ? ` · ใช้จ่ายรายวัน ${money(s.spentAll)}` : ""}</div></div>`}
-  </div>
+  </div>`}
   <div class="grid cols-main">
     <div class="stack">
       ${carry.length ? `<div class="card"><div class="card-head"><h2>⚠ ค้างจากรอบ ${ymLabel(prevYm)}</h2><div class="right small muted">${carry.length} รายการ · ${baht(sum(carry, (r) => r.amount))}</div></div>
         ${carry.map((r) => `<div class="bill"><span></span><div><div class="nm">${esc(r.b.name)}</div><div class="sb">${r.est ? "ยอดประมาณ" : ""}</div></div><div class="rt"><span class="num">${money(r.amount, r.amount % 1 ? 2 : 0)}</span><button class="btn sm" data-carry="${r.b.id}">จ่ายแล้ววันนี้</button></div></div>`).join("")}</div>` : ""}
       ${isCur ? receivablesCard(ym) : ""}
-      <div class="card"><div class="card-head"><h2>เช็กลิสต์จ่ายบิล</h2><div class="right"><span class="small muted">ติ๊กเมื่อจ่ายแล้ว แก้ยอดได้ในช่อง</span></div></div>
+      <div class="card" id="lfBills"><div class="card-head"><h2>เช็กลิสต์จ่ายบิล</h2><div class="right"><span class="small muted">ติ๊กเมื่อจ่ายแล้ว แก้ยอดได้ในช่อง</span></div></div>
         ${(() => { const grp = (list) => { const g = {}; list.forEach((r) => { (g[r.b.cat || "อื่น ๆ"] = g[r.b.cat || "อื่น ๆ"] || []).push(r); });
             return byCat(g).map(([gn, rs]) => `<div class="group-h"><span>${esc(gn)}</span><span class="num">${money(sum(rs, (r) => r.share))}${sum(rs, (r) => r.cash) !== sum(rs, (r) => r.share) ? ` <span class="muted">(${rs.every((r) => r.card) ? "ตัดบัตร" : "จ่ายจริง " + money(sum(rs, (r) => r.cash))})</span>` : ""}</span></div>` + rs.map((r) => billRowHtml(r, ym)).join("")).join(""); };
-          const todo = s.rows.filter((r) => !r.paid && !r.card), done = s.rows.filter((r) => r.paid || r.card), nCard = done.filter((r) => r.card).length;
-          return (todo.length ? `<div class="small t2" style="margin-bottom:2px">ยังไม่จ่าย ${todo.length} รายการ · ${money(sum(todo, (r) => r.cash), 2)}</div>` + grp(todo) : `<div class="small good" style="padding:8px 0">✓ จ่ายครบทุกรายการแล้ว</div>`)
+          const pendingRows=s.rows.filter(r=>!r.paid&&!r.card), tenant=pendingRows.filter(r=>r.b.split?.payer==="tenant"), todo=pendingRows.filter(r=>r.b.split?.payer!=="tenant"), done = s.rows.filter((r) => r.paid || r.card), nCard = done.filter((r) => r.card).length;
+          return (todo.length ? `<div class="small t2">ฉันต้องจ่าย ${todo.length} รายการ · ${exactBaht(s.toPay)}</div>`+grp(todo) : `<div class="small good">ไม่มีบิลเงินสดค้างจ่ายของฉัน</div>`) + (tenant.length ? `<details><summary>ผู้เช่าจ่าย · ${tenant.length} รายการ · ${exactBaht(sum(tenant,r=>r.cash))}</summary>${grp(tenant)}</details>`:"")
             + (done.length ? `<details class="paidbox" id="paidBox" ${st.paidOpen ? "open" : ""}><summary>จ่ายแล้ว ${done.length - nCard} รายการ · ${money(s.paid, 2)}${nCard ? ` · ตัดบัตรอัตโนมัติ ${nCard}` : ""}</summary>${grp(done)}</details>` : ""); })()}
       </div>
     </div>
     <div class="stack">
-      ${isFuture ? "" : `<div class="card m-top"><div class="card-head"><h2>🍜 ใช้จ่ายรายวัน</h2><div class="right"><button class="btn sm primary" data-go="spend">+ จด</button></div></div>
-        <div class="small t2">${isCur ? `วันนี้ใช้ไป <b>${money(s.todayCash)}</b> · ใช้ได้อีก <b class="${s.leftToday < 0 ? "bad" : "good"}">${money(s.leftToday)}</b> · ` : ""}รอบนี้รวม ${money(s.spentAll)}</div></div>`}
-      <div class="card"><div class="card-head"><h2>💰 เงินเข้า</h2><div class="right">${incEd ? "" : `<button class="btn sm" data-slip="1">📄 สลิป</button><button class="btn sm" id="addInc">+ เพิ่ม</button><button class="btn sm" id="incEdit">✎ แก้ไข</button>`}</div></div>
+      ${isFuture ? "" : `<div class="card m-top ${isCur&&s.real?"lf-spent":""}"><div class="card-head"><h2>🍜 ใช้จ่ายรายวัน</h2><div class="right"><button class="btn sm primary" data-go="spend">+ จด</button></div></div>
+<div class="small t2">วันนี้ใช้ไป ${exactBaht(s.todayCash)} · รอบนี้รวม ${exactBaht(s.spentAll)}</div></div>`}
+      <div class="card" id="lfIncome"><div class="card-head"><h2>💰 เงินเข้า</h2><div class="right">${incEd ? "" : `<button class="btn sm" data-slip="1">📄 สลิป</button><button class="btn sm" id="addInc">+ เพิ่ม</button><button class="btn sm" id="incEdit">✎ แก้ไข</button>`}</div></div>
         ${cyc(ym).slip ? `<div class="small good" style="margin-bottom:4px">✓ ยอดเงินเดือนจากสลิป · เข้าบัญชี ${money(cyc(ym).slip.net, 2)}${cyc(ym).slip.pay_date ? " · จ่าย " + dLabel(cyc(ym).slip.pay_date) : ""}</div>` : ""}
         ${s.inc.filter((l) => incEd || l.rental || l.id === "salary" || num(l.amount)).map((l) => l.rental ? `<div class="bill"><span></span><div><div class="nm"><button class="linklike" style="font-size:13.5px;font-weight:500" data-go="rental">${esc(l.name)}</button></div><div class="sb"><span class="chip ${RENT_STATUS[l.status][0]}">${RENT_STATUS[l.status][1]}${l.last && l.status !== "upcoming" ? " " + dLabel(l.last) : ""}</span>${l.dep ? `<span>+ เงินประกัน ${money(l.dep)} (ไม่นับเป็นรายได้)</span>` : ""}</div></div>
           <div class="rt"><span class="num">${money(l.amount)}</span>${l.status === "paid" || l.status === "late" ? "" : `<button class="btn sm" data-rentgot="${l.period}">ได้รับแล้ว</button>`}</div></div>` : `<div class="bill"><span></span><div><div class="nm">${esc(l.name)}</div><div class="sb">${!isFuture && !l.inNow ? `<span class="chip">รอเข้า</span>` : ""}${(() => { if (l.id !== "salary" || !isCur) return ""; const m = (cyc(ym).moves || []).find((x) => x.kind === "salary"); return m ? `<button class="chip good" data-salacct="1" title="แตะเพื่อเปลี่ยนบัญชี">เข้า ${esc(shortAcct(m.acct) || "ไม่ระบุบัญชี")} ✎</button> ` : ""; })()}${l.hint ? esc(l.hint) : l.family ? "เงินจากครอบครัว นับเป็นรายได้" : l.est ? (incEd ? "ยอดปกติ แก้ได้ถ้าเดือนนี้ต่าง" : "ยอดปกติ (ยังไม่มีสลิป)") : ""}</div></div>
@@ -1790,7 +1919,7 @@ const viaKey = (x) => (x.via || "cash") === "cash" ? (x.acct ? "cash|" + x.acct 
 const parseVia = (k) => k.startsWith("card|") ? { via: k.slice(5) } : k.startsWith("cash|") ? { via: "cash", acct: k.slice(5) } : { via: "cash" };
 // keep the stored account balance in step with what was spent from it
 function acctMove(c, acct, delta) { if (!acct) return; const a = (c.accounts || []).find((x) => x.name === acct); if (a) a.amount = r2((num(a.amount) || 0) + delta); }
-function defaultVia(ym) { const acc = (cyc(ym).accounts || []).filter((a) => !a.reserve); const keys = spendVias(ym).map(([k]) => k); if (st.spendVia && keys.includes(st.spendVia)) return st.spendVia; const big = acc.slice().sort((a, b) => b.amount - a.amount)[0]; return big ? "cash|" + big.name : "cash"; }
+function defaultVia(ym) { const acc = (cyc(ym).accounts || []).filter((a) => !a.reserve); const keys = spendVias(ym).map(([k]) => k); if (st.spendVia && keys.includes(st.spendVia)) return st.spendVia; const big = everydayAccounts(ym).wallet; return big ? "cash|" + big.name : "cash"; }
 function spendCard(ym, s) {
   const t = todayStr(), isCur = ym === currentCycle(); const cat = st.spendCat || "food";
   const byDay = {}; s.spend.forEach((x) => { (byDay[x.date] = byDay[x.date] || []).push(x); });
@@ -1802,8 +1931,8 @@ function spendCard(ym, s) {
       <div class="small muted" id="spFxHint" ${spFxOn() ? "" : "hidden"}></div>
       <div class="cats">${SPEND_CATS.map(([k, ic, n]) => `<button class="chip ${k === cat ? "on" : ""}" data-spcat="${k}">${ic} ${n}</button>`).join("")}</div>
       ${quickSpends().length ? `<div class="small muted" style="margin:2px 0 4px">แตะเพื่อจดซ้ำ (เติมฟอร์ม แล้วกดบันทึก)</div><div class="cats">${quickSpends().map((q, i) => `<button class="chip" data-spq="${i}">${(SPEND_CATS.find(([k]) => k === q.cat) || SPEND_CATS[5])[1]} ${esc(q.note || "")} ${money(q.amount)}</button>`).join("")}</div>` : ""}
-      <div class="form-row"><input class="inp" id="spNote" placeholder="โน้ต เช่น ข้าวมันไก่" style="flex:1;min-width:110px"><input class="inp" type="date" id="spDate" value="${t}" aria-label="วันที่" style="width:140px"><select class="inp" id="spVia" aria-label="จ่ายด้วย">${spendVias(ym).map(([k, n]) => `<option value="${k}" ${k === defaultVia(ym) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select><button class="btn primary sm" id="spSave">บันทึก</button></div><div class="small" id="spViaHint" style="margin-top:4px"></div></div>
-      <div class="small t2" style="margin:6px 0 2px">วันนี้ใช้ไป <b>${money(s.todayCash)}</b> · ยังใช้ได้อีก <b class="${s.leftToday < 0 ? "bad" : "good"}">${money(s.leftToday)}</b> จากงบวันละ ${money(s.budgetToday)}${s.tripDaysAhead ? ` <span class="muted">(ไม่นับ ${s.tripDaysAhead} วันที่อยู่ทริป${s.tripHold ? ` · กันงบทริป ${money(s.tripHold)}` : ""})</span>` : ""}</div>` : ""}
+      <div class="form-row"><input class="inp" id="spNote" placeholder="โน้ต เช่น ข้าวมันไก่" style="flex:1;min-width:110px"><input class="inp" type="date" id="spDate" value="${t}" aria-label="วันที่" style="width:140px"><select class="inp" id="spVia" aria-label="จ่ายด้วย">${spendVias(ym).map(([k, n]) => `<option value="${esc(k)}" ${k === defaultVia(ym) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select><button class="btn primary sm" id="spSave">บันทึก</button></div><div class="small" id="spViaHint" style="margin-top:4px"></div></div>
+<div class="small t2" style="margin:6px 0 2px">วันนี้ใช้ไป ${exactBaht(s.todayCash)} · ${s.real&&!(everydayAccounts(ym).wallet?.amount>=0)?"ตรวจยอด x9918 ก่อนใช้งบ":"งบคงเหลือ "+exactBaht(s.leftToday)}</div>` : ""}
     ${Object.keys(catTot).length ? `<div class="cats" style="margin-top:8px">${SPEND_CATS.filter(([k]) => catTot[k]).map(([k, ic, n]) => `<span class="chip">${ic} ${n} ${money(catTot[k])}</span>`).join("")}</div>` : ""}
     ${nonCash ? `<div class="small muted" style="margin-top:4px">จ่ายผ่านบัตร/Pay Next ${money(nonCash)} ไม่หักจากเงินในบัญชีตอนนี้ แต่ไปเพิ่มในยอดหนี้หรือบิลเดือนหน้า</div>` : ""}
     <div class="list" style="margin-top:6px">${days.slice(0, st.spendAll ? 99 : 4).map((dt) => `<div class="group-h"><span>${dt === t ? "วันนี้" : dLabel(dt)}</span><span class="num">${money(sum(byDay[dt], (x) => x.amount))}</span></div>` + byDay[dt].map((x) => `<div class="row click" data-sped="${x.id}" tabindex="0" title="แตะเพื่อแก้ไข"><div class="what">${(SPEND_CATS.find(([k]) => k === x.cat) || SPEND_CATS[5])[1]} ${esc(x.note || (SPEND_CATS.find(([k]) => k === x.cat) || SPEND_CATS[5])[2])}${x.trip && tripOf(x.trip) ? ` <span class="chip acc">✈️ ${esc(tripOf(x.trip).name)}${x.fx ? " " + (CUR_SIGN[tripOf(x.trip).cur] || "") + money(x.fx, x.fx % 1 ? 2 : 0) : ""}</span>` : ""}${viaKey(x) !== "cash" ? ` <span class="chip">${esc(viaName[viaKey(x)] || x.acct || x.via)}</span>` : ""}</div><div class="num">${money(x.amount, x.amount % 1 ? 2 : 0)}</div><span class="muted" aria-hidden="true">✎</span></div>`).join("")).join("") || `<div class="small muted">ยังไม่มีรายการ${isCur ? " · จดทุกครั้งที่จ่าย แอปจะบอกว่าวันนี้ใช้ได้อีกเท่าไร" : ""}</div>`}</div>
@@ -1850,22 +1979,22 @@ function reconCard(ym, s) {
   const { held, setAside, usable } = realMoney(ym, s.rows);
   const diff = r2(usable - s.cash);
   const editing = st.reconEdit === ym; const dr = editing ? st.reconDraft : acc;
-  const head = `<div class="card-head"><h2>🏦 ยอดในบัญชีจริง</h2><div class="right">${editing ? "" : `<span class="small muted">${c.accountsAt ? "อัปเดต " + dLabel(c.accountsAt.slice(0, 10)) + " " + c.accountsAt.slice(11, 16) : ""}</span> ${acc.length > 1 ? `<button class="btn sm" id="acMove">⇄ โอน</button> ` : ""}<button class="btn sm" id="acEdit">✎ แก้ไข</button>`}</div></div>`;
+  const head = `<div class="card-head"><h2>🏦 บัญชีและประวัติเงินเข้าออก</h2><div class="right">${editing ? "" : `<span class="small muted">${c.accountsAt ? "อัปเดต " + dLabel(c.accountsAt.slice(0, 10)) + " " + c.accountsAt.slice(11, 16) : ""}</span> ${acc.length > 1 ? `<button class="btn sm" id="acMove">⇄ โอน</button> ` : ""}<button class="btn sm" id="acEdit">✎ แก้ไข</button>`}</div></div>`;
   if (editing) return `<div class="card" id="reconCard">${head}
     <div class="list">${dr.map((a, i) => `<div class="row"><div class="what"><input class="inp" data-acn="${i}" value="${esc(a.name)}" style="width:100%;max-width:190px" aria-label="ชื่อบัญชี"><label class="small t2" style="display:block;margin-top:2px"><input type="checkbox" data-acr="${i}" ${a.reserve ? "checked" : ""}> เงินกันไว้ (ไม่นับเป็นเงินใช้ได้)</label></div><input class="inp amt" type="number" step="0.01" inputmode="decimal" data-aca="${i}" value="${a.amount}" aria-label="ยอด ${esc(a.name)}"><span class="small acd" data-acdiff="${i}"></span><button class="btn sm ghost" data-acd="${i}" aria-label="ลบบัญชี">✕</button></div>`).join("")}</div>
     <button class="linklike" id="acAdd" style="margin-top:4px">+ เพิ่มบัญชี</button>
     <div class="form-row" style="margin-top:10px;justify-content:flex-end"><button class="btn sm" id="acCancel">ยกเลิก</button><button class="btn primary sm" id="acSave">บันทึก</button></div></div>`;
   return `<div class="card" id="reconCard">${head}
     <div class="list">${acc.map((a) => { const isCur = ym === currentCycle(); const L = isCur ? acctLedger(a.name) : null; const open = st.ledOpen === a.name;
-      return `<div class="row ${isCur ? "click" : ""}" ${isCur ? `data-led="${esc(a.name)}" tabindex="0" aria-expanded="${open}"` : ""}><div class="what">${esc(a.name)}${a.reserve ? ' <span class="chip">กันไว้</span>' : ""}${L && L.hasOpen && Math.abs(L.gap) >= 0.01 ? ` <span class="chip warn" title="มีส่วนที่ไม่มีรายการ">≠ ${L.gap > 0 ? "+" : "−"}${money(Math.abs(L.gap), 2)}</span>` : ""}</div><div class="num">${money(a.amount, 2)}</div>${isCur ? `<span class="muted" aria-hidden="true">${open ? "▾" : "▸"}</span>` : ""}</div>${open ? ledgerHtml(a.name) : ""}`; }).join("")}
+      return `<div class="row ${isCur ? "click" : ""}" ${isCur ? `role="button" data-led="${esc(a.name)}" tabindex="0" aria-expanded="${open}"` : ""}><div class="what">${esc(a.name)}${a.reserve ? ' <span class="chip">กันไว้</span>' : ""}${L && L.hasOpen && Math.abs(L.gap) >= 0.01 ? ` <span class="chip warn" title="มีส่วนที่ไม่มีรายการ">≠ ${L.gap > 0 ? "+" : "−"}${money(Math.abs(L.gap), 2)}</span>` : ""}</div><div class="num ${a.amount<0?"lf-danger":""}">${money(a.amount, 2)}</div>${isCur ? `<span class="muted" aria-hidden="true">${open ? "▾" : "▸"}</span>` : ""}</div>${open ? ledgerHtml(a.name) : ""}`; }).join("")}
     ${ym === currentCycle() && acc.length ? `<div class="small muted" style="margin-top:4px">แตะชื่อบัญชีเพื่อดูทุกรายการเข้า-ออกในรอบนี้</div>` : ""}${(c.transfers || []).length ? `<details style="margin-top:6px"><summary class="small t2">โอนระหว่างบัญชี ${c.transfers.length} รายการ</summary><div class="list">${c.transfers.slice().reverse().map((x) => `<div class="row"><div class="when">${dLabel(x.date)}</div><div class="what small">${esc(x.from)} → ${esc(x.to)}${x.note ? ` <span class="muted">${esc(x.note)}</span>` : ""}</div><div class="num">${money(x.amount, x.amount % 1 ? 2 : 0)}</div><button class="btn sm ghost" data-deltr="${esc(x.id)}" aria-label="ลบรายการโอน">✕</button></div>`).join("")}</div></details>` : ""}${acc.length ? "" : `<div class="small muted">ยังไม่ได้ใส่ยอด · กด ✎ แก้ไข เพื่อใส่ยอดแต่ละบัญชี</div>`}</div>
     ${acc.length ? `<div class="list" style="margin-top:8px">
       ${held ? `<div class="row"><div class="what">บัญชีเงินกันไว้ ${money(held, 2)} − ส่วนที่กันไว้จ่ายบิลหาร ${money(setAside, 2)}</div><div class="num ${held - setAside < 0 ? "bad" : ""}">${held - setAside >= 0 ? "เกิน " : "ขาด "}${money(Math.abs(held - setAside), 2)}</div></div>` : ""}
-      <div class="row"><div class="what">เงินใช้ได้ในบัญชีจริง</div><div class="num"><b>${money(usable, 2)}</b></div></div>
+      <div class="row"><div class="what">รวมบัญชีหลังหักเงินกันบิล</div><div class="num"><b>${money(usable, 2)}</b></div></div>
       <div class="row"><div class="what">แอปคำนวณจากรายการ <span class="small muted">(เงินเข้า − จ่าย − ใช้)</span></div><div class="num">${money(s.cash, 2)}</div></div>
       <div class="row"><div class="what"><b>ต่างกัน</b></div><div class="num ${Math.abs(diff) < 1 ? "good" : "bad"}"><b>${diff > 0 ? "+" : ""}${money(diff, 2)}</b></div></div></div>
-      ${Math.abs(diff) >= 1 ? `<div class="small t2" style="margin-top:6px">${diff < 0 ? `เงินจริงน้อยกว่าที่แอปคิด ${money(-diff, 2)} ส่วนใหญ่มาจากค่าใช้จ่ายที่ยังไม่ได้จด` : `เงินจริงมากกว่าที่แอปคิด ${money(diff, 2)} เช่น มีเงินเหลือจากรอบก่อน หรือเงินเข้าที่ยังไม่ได้บันทึก`}</div>
-        <button class="btn sm" id="acFix" style="margin-top:6px">${diff < 0 ? `บันทึก ${money(-diff, 2)} เป็น "ใช้จ่ายที่ไม่ได้จด"` : `บันทึก ${money(diff, 2)} เป็น "เงินยกมา/ปรับยอด"`}</button>` : `<div class="small good" style="margin-top:6px">✓ ตรงกับบัญชีจริง</div>`}` : `<div class="small muted">ใส่ยอดในแต่ละบัญชีเพื่อเทียบกับที่แอปคำนวณ</div>`}</div>`;
+      ${s.real && Math.abs(diff)>=0.01 ? balanceDetails(ym,s)
+        : `<div class="small t2">ตรวจยอดในสมุดกับธนาคารก่อนแก้ไข</div>`}` : `<div class="small muted">เพิ่มบัญชีเพื่อเทียบยอด</div>`}</div>`;
 }
 function bindRecon(v, ym, s) {
   v.querySelectorAll("[data-led]").forEach((el) => { const tog = () => { st.ledOpen = st.ledOpen === el.dataset.led ? null : el.dataset.led; redraw(); }; el.onclick = tog; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tog(); } }; });
@@ -1889,9 +2018,9 @@ function bindRecon(v, ym, s) {
         c.accounts = acc; c.accountsAt = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 16); }); toast("บันทึกยอดบัญชีแล้ว ส่วนที่ต่างเก็บเป็นรายการ 'แก้ยอดให้ตรงธนาคาร'"); };
     return;
   }
-  if ($("#acFix")) $("#acFix").onclick = () => { const acc = cyc(ym).accounts || []; const held = sum(acc.filter((a) => a.reserve), (a) => a.amount); const setAside = held ? sum(s.rows.filter((r) => r.b.split?.payer === "reserve" && r.paid && !r.billPaid && !r.mateAll), (r) => r.cash) : 0; const diff = r2(sum(acc.filter((a) => !a.reserve), (a) => a.amount) + held - setAside - s.cash);
-    editCycle(ym, (c) => { if (diff < 0) c.spend = (c.spend || []).concat([{ id: "s" + Date.now().toString(36), date: todayStr(), amount: -diff, cat: "other", note: "ใช้จ่ายที่ไม่ได้จด (ปรับตามบัญชี)", via: "cash", adj: true }]); else c.extra = (c.extra || []).concat([{ id: "x" + Date.now().toString(36), name: "เงินยกมา/ปรับยอดตามบัญชี", amount: diff }]); });
-    toast("ปรับยอดแล้ว แอปตรงกับบัญชีจริง"); };
+
+
+
 }
 // edit one daily-spending entry in a pop-up (date, amount, category, note, paid with) — or delete it
 function openSpendModal(ym, id) {
@@ -2179,11 +2308,11 @@ function viewSpend(v) {
   v.innerHTML = `
   <div class="page-head"><div><h1>🍜 ใช้จ่ายรายวัน</h1><div class="sub"><span>รอบ ${ymLabel(ym)} · ถึงเงินเดือนถัดไป ${s.daysLeft} วัน (${dLabel(s.next)})</span></div></div><div class="actions"><button class="btn" id="tpNew">✈️ ทริปใหม่</button></div></div>
   <div class="grid cols-4" style="margin-bottom:12px">
-    ${(() => { const tr = tripOnDate(t); if (!tr) return `<div class="card stat hero"><div class="label">วันนี้ใช้ได้อีก</div><div class="value ${s.leftToday < 0 ? "bad" : s.leftToday < 50 ? "warn" : "good"}">${baht(s.leftToday)}</div><div class="foot">งบวันละ ${baht(s.budgetToday)} · ใช้ไปแล้ว ${baht(s.todayCash)}</div></div>`;
+    ${(() => { const tr = tripOnDate(t); if (!tr) return `<div class="card stat hero"><div class="label">งบวันนี้ · x9918</div><div class="value">${s.real&&!(everydayAccounts(ym).wallet?.amount>=0)?"รอตรวจยอด":exactBaht(s.leftToday)}</div><button class="linklike" data-lf="accounts">ดูบัญชี ›</button></div>`;
       const S = tripStats(tr); return `<div class="card stat hero"><div class="label">✈️ ${esc(tr.name)} · วันนี้ใช้ไป</div><div class="value">${baht(S.todaySpent)}</div><div class="foot">${S.perDay != null ? `ใช้ได้วันละ ${baht(S.perDay)} · ` : ""}ทั้งทริป ${baht(S.all)}${tr.budget != null ? ` / ${money(tr.budget)}` : ""}</div></div>`; })()}
     <div class="card stat"><div class="label">ใช้ไปรอบนี้</div><div class="value">${baht(s.spentAll)}</div><div class="foot">${days.length} วัน · เฉลี่ยวันละ ${money(s.spentAll / Math.max(1, days.length))}</div></div>
-    <div class="card stat"><div class="label">${s.real ? "ใช้ได้จริง หลังจ่ายบิล" : "เงินเหลือตอนนี้"}</div><div class="value">${baht(s.real ? s.avail : s.cash)}</div><div class="foot">${s.real ? `ในบัญชีใช้ได้ ${money(s.availNow)} − บิลยังไม่จ่าย ${money(s.toPay)}` : `จ่ายบิลที่เหลือครบจะเหลือ ${baht(s.afterBills)}`}</div></div>
-    <div class="card stat"><div class="label">ถ้ารวมเงินที่รอเข้า</div><div class="value">${baht((s.avail + s.todayBack + s.pendingSum + s.receivable) / s.daysLeft)}<span class="small muted">/วัน</span></div><div class="foot">${s.pending.map((l) => esc(l.name.replace(/ \(ครบ.*\)$/, "")) + " " + money(num(l.amount))).join(" · ") || "ไม่มีเงินรอเข้า"}</div></div>
+    <div class="card stat"><div class="label">${s.real ? "รวมทุกบัญชีหลังหักบิล" : "เงินเหลือตอนนี้"}</div><div class="value">${baht(s.real ? s.avail : s.cash)}</div><div class="foot">${s.real ? `รวมบัญชี ${money(s.availNow)} − บิลยังไม่จ่าย ${money(s.toPay)}` : `จ่ายบิลที่เหลือครบจะเหลือ ${baht(s.afterBills)}`}</div></div>
+    <div class="card stat"><div class="label">รอรับ · ยังไม่รวมในงบ</div><div class="value">${exactBaht(s.pendingSum+s.receivable)}</div><div class="foot">${s.pending.map(l=>esc(l.name)).join(" · ")}${s.receivable?" รวมเงินรอคืน":""}</div></div>
   </div>
   <div class="grid cols-main">
     <div class="stack">${spendCard(ym, s)}</div>
@@ -2201,7 +2330,7 @@ function viewSpend(v) {
   ${pastTripsCard()}`;
   anDaily($("#anDaily", v), anData());
   bindSpend(v, ym); bindRecon(v, ym, s); bindTrips(v); bindAn(v); bindTripSummaries(v, ym);
-  setTimeout(() => { const a = $("#spAmt"); if (a && window.innerWidth > 720) a.focus(); }, 30);
+  setTimeout(() => { const a = $("#spAmt"); if (!st.ledOpen && a && window.innerWidth > 720) a.focus(); }, 30);
 }
 // the trip the entry form offers: one running today, else one starting within 3 days or ended within 3 days (late entries)
 function spTrip() { const t = todayStr(); return tripOnDate(t) || trips().find((x) => x.from <= addDays(t, 3) && x.to >= addDays(t, -3)) || null; }
@@ -2214,6 +2343,8 @@ function bindSpend(v, ym) {
     const amt = fx ? r2(raw * tr.rate) : raw;
     const date = $("#spDate")?.value || todayStr(); const yy = date >= payday(ym).date ? ym : cycleOfDate(date);
     const candidate = { id: "s" + Date.now().toString(36), date, amount: amt, cat: st.spendCat || "food", note: $("#spNote").value.trim(), ...pv, ...(onTrip ? { trip: tr.id } : {}), ...(fx ? { fx: raw, rate: tr.rate } : {}) };
+    const source=pv.acct&&(cyc(ym).accounts||[]).find(a=>a.name===pv.acct);
+    if(source && amt>source.amount && !confirm("ยอดในสมุดของ "+source.name+" จะเหลือ "+exactBaht(r2(source.amount-amt))+" ตรวจบัญชีต้นทางแล้วและต้องการบันทึกต่อหรือไม่"))return;
     if(!confirmExpense(candidate))return;
     editCycle(yy,c=>{ c.spend=(c.spend||[]).concat([candidate]); acctMove(c,pv.acct,-amt); });
     toast(`บันทึก ${fx ? (CUR_SIGN[tr.cur] || "") + money(raw, raw % 1 ? 2 : 0) + " = " : ""}${money(amt, amt % 1 ? 2 : 0)} บาท${onTrip ? " ในทริป" + tr.name : ""}${pv.acct ? " จาก " + pv.acct : ""} แล้ว${pv.via === AIS_VIA ? ` · ขึ้นบิล AIS ครบกำหนด ${dLabel(ymAdd(ymOf(date), 1) + "-23")}` : ""}`); };
@@ -2497,7 +2628,7 @@ function taxView() {
   let proj = null;
   if (cur && hm.length) {
     const last = [...hm].reverse().find((m) => !m.bonus && !m.other) || hm[hm.length - 1]; const lastYm = hm[hm.length - 1].ym; const left = 12 - hm.length;
-    const bonusLeft = sum(forecastList().filter((f) => f.ym > lastYm && f.ym.startsWith(String(cy)) && /bonus/.test(f.id)), (f) => f.amount);
+    const bonusLeft = sum(forecastList().filter(f=>!receivedBonus(f)).filter((f) => f.ym > lastYm && f.ym.startsWith(String(cy)) && /bonus/.test(f.id)), (f) => f.amount);
     const regGross = last.gross - (last.bonus || 0) - (last.other || 0);
     const income = sum(hm, (m) => m.gross) + regGross * left + bonusLeft;
     const withheld = (cur.withheld || 0) + (last.tax || 0) * left;
@@ -2677,7 +2808,7 @@ function salaryStepsList() {
     return f && base ? { ...s, net: Math.round(base.net + (f.salary - f.base) * 0.95), fromRaise: true } : s; });
 }
 function forecastCard() {
-  const sal = lastSalary(), rf = salaryForecastList(), bon = forecastList().map((f, i) => ({ ...f, i })).filter((f) => /bonus/.test(f.id) && f.ym >= currentCycle());
+  const sal = lastSalary(), rf = salaryForecastList(), bon = forecastList().map((f, i) => ({ ...f, i })).filter((f) => !receivedBonus(f) && /bonus/.test(f.id) && f.ym >= currentCycle());
   if (!rf.length && !bon.length) return "";
   return `<div class="card"><div class="card-head"><h2>🔮 คาดการณ์ (กรอกเอง)</h2><div class="right small muted">ดูตัวเลขจาก Titan CRM</div></div><div class="list">
     ${rf.map((f, i) => `<div class="row"><div class="when">${ymLabel(f.ym)}</div><div class="what">ขึ้นเงินเดือน<div class="small muted">${money(sal)} → <b>${money(f.salary)}</b></div></div><div class="form-row" style="gap:6px;margin:0"><input class="inp amt" style="width:70px" type="number" step="0.5" inputmode="decimal" data-rpct="${i}" value="${f.raisePct ?? (sal ? r2((f.salary / sal - 1) * 100) : "")}" aria-label="เปอร์เซ็นต์ขึ้นเงินเดือน"><span class="small">%</span></div></div>`).join("")}
@@ -2688,7 +2819,7 @@ function forecastCard() {
 /* ================= milestones (shared) ================= */
 function milestones() {
   const out = []; const cur = currentCycle();
-  forecastList().forEach((f) => out.push({ ym: f.ym, what: f.name.replace(" (คาด)", ""), amount: f.amount, good: true, note: f.note }));
+  forecastList().filter(f=>!receivedBonus(f)).forEach((f) => out.push({ ym: f.ym, what: f.name.replace(" (คาด)", ""), amount: f.amount, good: true, note: f.note }));
   salaryForecastList().forEach((f) => out.push({ ym: f.ym, what: `ขึ้นเงินเดือนเป็น ${money(f.salary)} (คาด)`, amount: null, good: false }));
   const rr = rentalItem();
   if (rr && rr.lease.status !== "ended") {
@@ -4278,7 +4409,7 @@ function viewPlan(v) {
   const short = ends.filter((p) => p.d.model !== "monthly_interest" && p.d.model !== "schedule");
   const lastShort = short[short.length - 1];
   const data = yms.map((ym) => ({ ym, total: tot(ym), free: r2(Math.max(0, now - tot(ym))) }));
-  const fc = forecastList().filter((f) => f.ym >= cur).sort((a, b) => a.ym < b.ym ? -1 : 1)[0];
+  const fc = forecastList().filter(f=>!receivedBonus(f)).filter((f) => f.ym >= cur).sort((a, b) => a.ym < b.ym ? -1 : 1)[0];
   const lump = st.planLump ?? (fc ? fc.amount : 10000);
   const C = planCandidates();
   let left = lump; const plan = C.map((c) => { const ef = lumpEffect(c, left); if (ef.used) left = r2(left - ef.used); return { c, ef }; });
@@ -4347,7 +4478,7 @@ function viewOverview(v) {
   v.innerHTML = `
   <div class="page-head"><div><h1>📊 ภาพรวม</h1><div class="sub"><span>11 เดือนที่ผ่านมา + รอบนี้ + 6 รอบข้างหน้า (เส้นประจาง = แผน)</span></div></div></div>
   <div class="grid cols-4" style="margin-bottom:12px">
-    ${curS.real ? `<div class="card stat"><div class="label">ใช้ได้จริง หลังจ่ายบิล</div><div class="value ${curS.avail < 0 ? "bad" : ""}">${baht(curS.avail)}</div><div class="foot">จากยอดบัญชีจริง · รอบ ${ymLabel(cur)}${curS.pendingSum ? ` · ยังไม่นับเงินรอเข้า ${money(curS.pendingSum)}` : ""}</div></div>` : `<div class="card stat"><div class="label">รอบนี้เหลือหลังบิล</div><div class="value ${curS.left < 0 ? "bad" : ""}">${baht(curS.left)}</div><div class="foot">รอบ ${ymLabel(cur)}</div></div>`}
+    ${curS.real ? `<div class="card stat"><div class="label">รวมทุกบัญชีหลังหักบิล</div><div class="value ${curS.avail < 0 ? "bad" : ""}">${baht(curS.avail)}</div><div class="foot">รวมเงินลงทุนและเงินในสมุด · รอบ ${ymLabel(cur)}${curS.pendingSum ? ` · ยังไม่นับเงินรอเข้า ${money(curS.pendingSum)}` : ""}</div></div>` : `<div class="card stat"><div class="label">รอบนี้เหลือหลังบิล</div><div class="value ${curS.left < 0 ? "bad" : ""}">${baht(curS.left)}</div><div class="foot">รอบ ${ymLabel(cur)}</div></div>`}
     <div class="card stat"><div class="label">สัดส่วนจ่ายหนี้ต่อเงินเดือน</div><div class="value">${curS.income ? Math.round(debtPay / curS.income * 100) : 0}%</div><div class="foot">หนี้ ${money(debtPay)} จากเงินเข้า ${money(curS.income)}</div></div>
     <div class="card stat"><div class="label">ดอก + ค่าธรรมเนียมต่อเดือน</div><div class="value warn">${baht(mInt)}</div><div class="foot">ส่วนใหญ่จากบ้าน ${money(rows.find((r) => r.d.model === "monthly_interest")?.e.monthlyInt || 0)}</div></div>
     <div class="card stat"><div class="label">เงินก้อนถัดไป</div><div class="value good">${nextBig ? "+" + baht(nextBig.amount) : "–"}</div><div class="foot">${nextBig ? esc(nextBig.what) + " · " + ymLabel(nextBig.ym) : ""}</div></div>
@@ -4383,7 +4514,7 @@ function viewSetup(v) {
       <div class="small muted" style="margin-top:6px">ใส่เฉพาะวันหยุดที่ตรงช่วงวันที่ 21–25 ก็พอ</div></div>
     <div class="card"><div class="card-head"><h2>💰 รายได้</h2></div>
       <div class="list">${salaryStepsList().map((s, i) => `<div class="row"><div class="when">ตั้งแต่ ${ymLabel(s.from)}</div><div class="what">เงินเดือนเข้าบัญชี${s.est ? ' <span class="chip">คาด</span>' : ""}${s.fromRaise ? '<div class="small muted">คิดจาก % ขึ้นเงินเดือน (หน้ารายได้)</div>' : ""}</div><input class="inp amt" type="number" step="0.01" inputmode="decimal" data-sal="${i}" value="${s.net}" ${s.fromRaise ? "disabled" : ""} aria-label="เงินเดือนเข้าบัญชี"></div>`).join("")}
-      ${forecastList().map((f, i) => `<div class="row"><div class="when">${ymLabel(f.ym)}</div><div class="what">${esc(f.name)}${f.fromMonths ? `<div class="small muted">${f.months} เดือน × เงินเดือน (แก้ที่หน้ารายได้)</div>` : ""}</div><input class="inp amt" type="number" step="0.01" inputmode="decimal" data-fc="${i}" value="${f.amount}" ${f.fromMonths ? "disabled" : ""} aria-label="${esc(f.name)}"></div>`).join("")}</div>
+      ${forecastList().map((f, i) => `<div class="row"><div class="when">${ymLabel(f.ym)}</div><div class="what">${esc(f.name)}${receivedBonus(f)?" · รับแล้ว ไม่นับซ้ำ":""}${f.fromMonths ? `<div class="small muted">${f.months} เดือน × เงินเดือน (แก้ที่หน้ารายได้)</div>` : ""}</div><input class="inp amt" type="number" step="0.01" inputmode="decimal" data-fc="${i}" value="${f.amount}" ${f.fromMonths ? "disabled" : ""} aria-label="${esc(f.name)}"></div>`).join("")}</div>
       <h3 style="margin-top:12px">เงินจากครอบครัว (แสดงในเช็กลิสต์ทุกรอบ)</h3><div class="small t2">${(c.family || []).map((f) => esc(f.name)).join(" · ")}</div></div>
   </div>
   <div class="card"><div class="card-head"><h2>🧾 รายการบิลประจำ</h2><div class="right small muted">บิลที่ผูกกับหนี้คำนวณยอดเอง · ปิดใช้งานเพื่อซ่อนจากเช็กลิสต์</div></div>
